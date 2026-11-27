@@ -1050,7 +1050,7 @@ async function vocabLoadFromSupabase() {
   // Supabase (new themes etc.) show up without clearing anything by hand
   const fetchedAt = +(localStorage.getItem('fpl_vocab_bank_ts') || 0);
   // Re-download straight away if the Clémence themes aren't in the saved copy yet
-  const hasClemence = cached.some(w => w.category === 'cl_expr');
+  const hasClemence = cached.some(w => w.category === 'cl_expr') && cached.some(w => w.category === 'cl_argot');
   if (cached.length > 100 && hasClemence && Date.now() - fetchedAt < 6 * 3600 * 1000) return;
 
   // Show loading state
@@ -1162,7 +1162,7 @@ function recordNewCardSeen(wordId) {
 }
 
 // Themed words live in their theme lists (free study), not in the daily new-card queue
-const DAILY_EXCLUDED_THEMES = new Set(['clothes','kitchen','bedroom','bathroom','city','shopping','transport','cafe','home','family','navigate','coffee','idioms','wine','cl_maison','cl_cuisine','cl_nature','cl_loisirs','cl_societe','cl_personnes','cl_ecole','cl_expr']);
+const DAILY_EXCLUDED_THEMES = new Set(['clothes','kitchen','bedroom','bathroom','city','shopping','transport','cafe','home','family','navigate','coffee','idioms','wine','cl_maison','cl_cuisine','cl_nature','cl_loisirs','cl_societe','cl_personnes','cl_ecole','cl_expr','cl_argot']);
 function getVocabDeck(themeFilter) {
   const now = Date.now();
   const srsData = state._vocab2 || {};
@@ -1689,6 +1689,7 @@ const THEMES = [
   { id: 'cl_personnes', emoji: '👤', label: 'Corps, famille & style', labelEn: 'People, body, clothes & colours — Clémence' },
   { id: 'cl_ecole',     emoji: '🎄', label: 'École & fêtes',          labelEn: 'School & holidays — Clémence' },
   { id: 'cl_expr',      emoji: '💬', label: 'Expressions (Clémence)', labelEn: 'Expressions Deep-Dives — Clémence' },
+  { id: 'cl_argot',     emoji: '🗣️', label: 'Argot',                  labelEn: 'French slang — Clémence' },
 ];
 
 function renderThemesView() {
