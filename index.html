@@ -5413,7 +5413,7 @@ function vmStartQuiz(){
   setTimeout(()=>{const inp=document.getElementById('vmQuizInput');if(inp)inp.focus();},80);
 }
 
-function vmNorm(s){return s.trim().toLowerCase().replace(/[()]/g,'').replace(/\s+/g,' ');}
+function vmNorm(s){return s.trim().toLowerCase().replace(/[’‘`´]/g,"'").replace(/[()]/g,'').replace(/\s+/g,' ');}
 function vmVariants(s){const b=s.trim().toLowerCase();return[...new Set([b,b.replace(/\(e\)s?/g,'').trim(),b.replace(/\(e\)\(s\)/g,'').trim()].map(a=>a.replace(/\s+/g,' ')))];}
 
 function vmSubmit(){
@@ -5422,6 +5422,8 @@ function vmSubmit(){
   const raw=(inp.value||'').trim();let ans=vmNorm(raw);if(!ans)return;vmState._lastAnswer=raw;
   // Strip leading "que/qu'" if the user prefixed it (subjonctif answers don't include que)
   ans=ans.replace(/^que? /,'').replace(/^qu'/,'');
+  // The pronoun is optional: "j'ai pris" and "ai pris" are both accepted
+  ans=ans.replace(/^(je |j'|tu |il\/elle\/on |il |elle |on |nous |vous |ils\/elles |ils |elles )/,'');
   const card=vmState.quizQueue[vmState.quizIdx];
   const vb=vmVerbs.find(x=>x.id===card.verbId);
   const correct=vmGetConjs(vb,card.tenseId)[card.pronounIdx];
