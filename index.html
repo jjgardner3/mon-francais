@@ -551,13 +551,15 @@ const syncKeyMined = w => (w && w.id) || '';
 const syncKeyNote  = n => (n && (n.exp || n.question)) || '';
 const syncKeyWord  = w => String((w && w.french) || '').toLowerCase().trim();
 
-function syncMergeList(local, cloud, keyFn, baseKeys, dupKeyFn) {
+function syncMergeList(local, cloud, keyFn, baseKeys, dupKeyFn, newerFn) {
   local = Array.isArray(local) ? local : [];
   cloud = Array.isArray(cloud) ? cloud : [];
   const base = Array.isArray(baseKeys) ? new Set(baseKeys) : null;
   const ck = new Set(cloud.map(keyFn));
   // Keep local items still in the cloud, plus local items the cloud never had (new here).
-  const kept = local.filter(x => { const k = keyFn(x); return ck.has(k) || !base || !base.has(k); });
+  let kept = local.filter(x => { const k = keyFn(x); return ck.has(k) || !base || !base.has(k); });
+  // Item on both sides: keep whichever copy was changed most recently (when we can tell)
+  if (newerFn) { const cm = new Map(cloud.map(x => [keyFn(x), x])); kept = kept.map(x => { const c = cm.get(keyFn(x)); return c && newerFn(c) > newerFn(x) ? c : x; }); }
   const lk = new Set(kept.map(keyFn));
   const dup = dupKeyFn ? new Set(kept.map(dupKeyFn)) : null;
   // Add cloud items this tab has never seen (added elsewhere); skip ones deleted here.
@@ -588,10 +590,16 @@ function supaMergeCloud(row) {
   const before = sig();
   if (Object.keys(state).length === 0 || (cs._savedAt || 0) > (state._savedAt || 0)) {
     // Cloud copy is newer: take its non-list keys
-    Object.keys(cs).forEach(k => { if (k !== '_mined' && k !== '_vocab2') state[k] = cs[k]; });
+    Object.keys(cs).forEach(k => { if (!['_mined', '_vocab2', '_parler_reviews', '_parler_audio'].includes(k)) state[k] = cs[k]; });
   }
   state._mined  = syncMergeList(state._mined, cs._mined, syncKeyMined, b.mined, w => pkKey(w.french));
   state._vocab2 = syncMergeSRS(state._vocab2, cs._vocab2);
+  // Parler: corrected talks (with retakes) and saved-recording records
+  state._parler_reviews = syncMergeList(state._parler_reviews, cs._parler_reviews, r => String(r.at), b.reviews, null, r => r.updatedAt || 0)
+    .sort((x, y) => y.at - x.at).slice(0, 15);
+  const pa = { ...(cs._parler_audio || {}) };
+  Object.entries(state._parler_audio || {}).forEach(([id, m]) => { const c = pa[id]; pa[id] = c && c.driveId && !m.driveId ? c : m; });
+  state._parler_audio = pa;
   grammarNotes  = syncMergeList(grammarNotes, row.grammar_notes, syncKeyNote, b.notes);
   myWordList    = syncMergeList(myWordList, row.my_words, syncKeyWord, b.words);
   try {
@@ -599,7 +607,7 @@ function supaMergeCloud(row) {
     localStorage.setItem('fpl_grammar_notes', JSON.stringify(grammarNotes));
     localStorage.setItem(MY_WORDS_KEY, JSON.stringify(myWordList));
   } catch {}
-  syncBase = { mined: state._mined.map(syncKeyMined), notes: grammarNotes.map(syncKeyNote), words: myWordList.map(syncKeyWord) };
+  syncBase = { mined: state._mined.map(syncKeyMined), reviews: (state._parler_reviews || []).map(r => String(r.at)), notes: grammarNotes.map(syncKeyNote), words: myWordList.map(syncKeyWord) };
   try { localStorage.setItem('fpl_sync_base', JSON.stringify(syncBase)); } catch {}
   lastCloud = row;
   return sig() !== before;
@@ -7096,9 +7104,12 @@ async function parlerStartRec() {
     const type = _parlerRec.mimeType || 'audio/webm';
     const blob = new Blob(_parlerChunks, { type });
     const ext = type.includes('mp4') ? 'm4a' : type.includes('ogg') ? 'ogg' : 'webm';
-    const lv = PARLER_LEVELS.find(l => l.id === parlerState.level);
-    parlerState.recordings.unshift({ id:'rec_' + Date.now(), url:URL.createObjectURL(blob), blob, secs:parlerState.elapsed, label:lv ? lv.label : '', title:parlerState.prompt?.title_fr || '', prompt:parlerState.prompt?.prompt_fr || parlerState.prompt?.title_fr || '', passage:parlerCurrentPassage(), at:Date.now(), ext });
     if (_parlerStream) _parlerStream.getTracks().forEach(t => t.stop());
+    if (parlerState.retakeFor) { parlerLogSecs(parlerState.elapsed); parlerRetakeDone(blob, type, ext, parlerState.elapsed); renderContent(); return; }
+    const lv = PARLER_LEVELS.find(l => l.id === parlerState.level);
+    const newId = 'rec_' + Date.now();
+    parlerState.recordings.unshift({ id:newId, url:URL.createObjectURL(blob), blob, secs:parlerState.elapsed, label:lv ? lv.label : '', title:parlerState.prompt?.title_fr || '', prompt:parlerState.prompt?.prompt_fr || parlerState.prompt?.title_fr || '', passage:parlerCurrentPassage(), at:Date.now(), ext });
+    paSave(newId, blob, { at:Date.now(), secs:parlerState.elapsed, ext, mime:type, title:parlerState.prompt?.title_fr || '', kind:'talk' });
     parlerLogSecs(parlerState.elapsed);
     renderContent();
   };
@@ -7110,9 +7121,11 @@ async function parlerStartRec() {
 }
 function parlerTick() {
   parlerState.elapsed = Math.floor((Date.now() - parlerState.startedAt) / 1000);
-  const lim = parlerState.minutes * 60;
+  const lim = parlerState.retakeFor ? parlerState.retakeLimit : parlerState.minutes * 60;
   const el = document.getElementById('parlerClock');
   if (el) el.textContent = parlerFmt(lim - parlerState.elapsed);
+  const rc = document.getElementById('parlerRetellClock');
+  if (rc) rc.textContent = parlerFmt(lim - parlerState.elapsed);
   const bar = document.getElementById('parlerBar');
   if (bar) bar.style.width = Math.min(100, parlerState.elapsed / lim * 100) + '%';
   if (parlerState.elapsed >= lim) parlerStopRec(true);
@@ -7325,12 +7338,15 @@ function parlerSegments(text, maxWords) {
 }
 
 async function parlerAnalyze(id) {
-  const r = parlerState.recordings.find(x => x.id === id);
-  if (!r || !r.blob || parlerState.review?.busy) return;
-  parlerState.review = { busy:true, status:'Preparing the audio…', title:r.title || r.label || '', prompt:r.prompt || '', passage:r.passage || '', at:r.at, transcript:'', corrections:[], stuck:[], good:[], focus:[], overall:'', error:'' };
+  if (parlerState.review?.busy) return;
+  let r = parlerState.recordings.find(x => x.id === id);
+  if (!r) { const m = (state._parler_audio || {})[id]; if (!m) return; r = { id, secs:m.secs || 0, title:m.title || '', prompt:m.title || '', passage:'', at:m.at }; }
+  parlerState.cueOpen = {};
+  parlerState.review = { busy:true, status:'Preparing the audio…', title:r.title || r.label || '', prompt:r.prompt || '', passage:r.passage || '', at:r.at, recId:id, secs:r.secs || 0, transcript:'', corrections:[], stuck:[], good:[], focus:[], overall:'', error:'' };
   parlerRenderReview();
   try {
-    const { data, rate } = await parlerDecode(r.blob);
+    const blob = r.blob || await paBlob(id, true);
+    const { data, rate } = await parlerDecode(blob);
     const pieces = parlerSplit(data, rate), texts = new Array(pieces.length).fill('');
     let done = 0;
     const mins = Math.max(1, Math.round(data.length / rate / 60));
@@ -7356,7 +7372,7 @@ async function parlerCorrect(fromEdit) {
   const R = parlerState.review;
   if (!R || !R.transcript) return;
   if (fromEdit) { const ta = document.getElementById('parlerTranscript'); if (ta) R.transcript = ta.value.trim(); }
-  Object.assign(R, { busy:true, error:'', corrections:[], stuck:[], good:[], focus:[], overall:'' });
+  Object.assign(R, { busy:true, error:'', corrections:[], stuck:[], good:[], focus:[], overall:'', corrected:'', outline:null });
   const segs = parlerSegments(R.transcript, 170), results = new Array(segs.length).fill(null);
   let done = 0;
   R.status = `Correcting… 0/${segs.length} part${segs.length > 1 ? 's' : ''}`;
@@ -7410,15 +7426,467 @@ Respond ONLY with valid JSON, no markdown:
       parlerState.gapsResult = [...(parlerState.gapsResult || []), ...add];
     }
     R.busy = false; R.status = '';
-    state._parler_reviews = [{ at:R.at || Date.now(), title:R.title, prompt:R.prompt, transcript:R.transcript, corrections:R.corrections, stuck:R.stuck, good:R.good, focus:R.focus, overall:R.overall },
-      ...(state._parler_reviews || []).filter(x => x.at !== R.at)].slice(0, 8);
-    saveState(state);
+    parlerSaveReview(R);
     renderContent();
+    parlerMakeCorrected();
   } catch (e) {
     merge();
     R.busy = false; R.status = ''; R.error = 'Corrections stopped part-way — ' + (e.message || e) + '. Use “Re-correct” to try again.';
     parlerRenderReview();
   }
+}
+// ══ Parler: audio in Google Drive ═══════════════════════════════════
+// Recordings upload to a "Mon Français · Parler" folder in your Google Drive
+// (drive.file scope: the app only sees files it created). Until Drive is
+// connected, new recordings wait in a small on-device queue (IndexedDB) and
+// are removed from the device once uploaded. Metadata lives in
+// state._parler_audio so every device knows what exists and where.
+const GOOGLE_CLIENT_ID_DEFAULT = '';
+const PA_FOLDER_NAME = 'Mon Français · Parler';
+function paClientId() { return (state._google_client_id || GOOGLE_CLIENT_ID_DEFAULT || '').trim(); }
+let paToken = null, paTokenExp = 0;
+try { const t = JSON.parse(sessionStorage.getItem('mf_gtoken') || 'null'); if (t && t.exp > Date.now()) { paToken = t.tok; paTokenExp = t.exp; } } catch {}
+let paBusy = false, paMsg = '';
+const paUrlCache = new Map();
+
+function paDB() {
+  return new Promise((res, rej) => {
+    const r = indexedDB.open('mf-audio', 1);
+    r.onupgradeneeded = () => r.result.createObjectStore('recs');
+    r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error);
+  });
+}
+async function paLocal(op, key, val) {
+  const db = await paDB();
+  return new Promise((res, rej) => {
+    const tx = db.transaction('recs', op === 'get' || op === 'keys' ? 'readonly' : 'readwrite'), st = tx.objectStore('recs');
+    const rq = op === 'get' ? st.get(key) : op === 'put' ? st.put(val, key) : op === 'del' ? st.delete(key) : st.getAllKeys();
+    rq.onsuccess = () => res(rq.result); rq.onerror = () => rej(rq.error);
+  });
+}
+function paMeta() { if (!state._parler_audio) state._parler_audio = {}; return state._parler_audio; }
+function paPendingCount() { return Object.values(state._parler_audio || {}).filter(m => !m.driveId && !m.lost).length; }
+
+function paLoadGIS() {
+  return new Promise((res, rej) => {
+    if (window.google?.accounts?.oauth2) return res();
+    let s = document.getElementById('gisScript');
+    if (!s) { s = document.createElement('script'); s.id = 'gisScript'; s.src = 'https://accounts.google.com/gsi/client'; s.async = true; document.head.appendChild(s); }
+    s.addEventListener('load', () => res()); s.addEventListener('error', () => rej(new Error('Could not load Google sign-in')));
+  });
+}
+// interactive=true only from a tap/click: it may open Google's sign-in popup
+async function paGetToken(interactive) {
+  if (paToken && Date.now() < paTokenExp - 60000) return paToken;
+  if (!paClientId()) throw new Error('NO_CLIENT');
+  if (!interactive) throw new Error('NEED_CONNECT');
+  await paLoadGIS();
+  return new Promise((res, rej) => {
+    const client = google.accounts.oauth2.initTokenClient({
+      client_id: paClientId(), scope: 'https://www.googleapis.com/auth/drive.file', login_hint: supaUser?.email || '',
+      callback: r => {
+        if (r.error) return rej(new Error(r.error_description || r.error));
+        paToken = r.access_token; paTokenExp = Date.now() + (r.expires_in || 3600) * 1000;
+        try { sessionStorage.setItem('mf_gtoken', JSON.stringify({ tok: paToken, exp: paTokenExp })); } catch {}
+        if (!state._parler_drive_ok) { state._parler_drive_ok = true; saveState(state); }
+        res(paToken);
+      },
+      error_callback: e => rej(new Error(e?.type === 'popup_closed' ? 'Google sign-in was closed' : 'Google sign-in failed — ' + (e?.type || e)))
+    });
+    client.requestAccessToken({ prompt: state._parler_drive_ok ? '' : 'consent' });
+  });
+}
+async function paDrive(path, opts, interactive) {
+  const tok = await paGetToken(interactive);
+  const res = await fetch('https://www.googleapis.com/' + path, { ...(opts || {}), headers: { ...((opts || {}).headers || {}), Authorization: 'Bearer ' + tok } });
+  if (res.status === 401) { paToken = null; try { sessionStorage.removeItem('mf_gtoken'); } catch {} throw new Error('NEED_CONNECT'); }
+  if (!res.ok) { const t = await res.text().catch(() => ''); const e = new Error('Google Drive ' + res.status + ' ' + t.slice(0, 160)); e.status = res.status; throw e; }
+  return res;
+}
+async function paFolder(interactive) {
+  if (state._parler_drive_folder) return state._parler_drive_folder;
+  const q = encodeURIComponent(`name='${PA_FOLDER_NAME}' and mimeType='application/vnd.google-apps.folder' and trashed=false`);
+  const found = await (await paDrive('drive/v3/files?q=' + q + '&fields=files(id)&spaces=drive', {}, interactive)).json();
+  let id = found.files?.[0]?.id;
+  if (!id) {
+    const c = await (await paDrive('drive/v3/files?fields=id', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name: PA_FOLDER_NAME, mimeType: 'application/vnd.google-apps.folder' }) }, interactive)).json();
+    id = c.id;
+  }
+  state._parler_drive_folder = id; saveState(state);
+  return id;
+}
+async function paUpload(blob, name, interactive) {
+  for (let attempt = 1; attempt <= 2; attempt++) {
+    const folder = await paFolder(interactive);
+    const form = new FormData();
+    form.append('metadata', new Blob([JSON.stringify({ name, parents: [folder] })], { type: 'application/json' }));
+    form.append('file', blob);
+    try {
+      const r = await (await paDrive('upload/drive/v3/files?uploadType=multipart&fields=id', { method: 'POST', body: form }, interactive)).json();
+      return r.id;
+    } catch (e) {
+      if (attempt === 1 && e.status === 404) { state._parler_drive_folder = null; continue; } // folder was deleted — make a new one
+      throw e;
+    }
+  }
+}
+function paFileName(m) {
+  const d = new Date(m.at), hm = d.getHours() + 'h' + String(d.getMinutes()).padStart(2, '0');
+  const t = String(m.title || '').replace(/[\\/:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 60);
+  return `${dateKey(d)} ${hm} · ${m.kind === 'retake' ? 'Redire' : 'Parler'}${t ? ' · ' + t : ''}.${m.ext || 'webm'}`;
+}
+// Keep a new recording: queue it on the device, then upload if Drive is connected.
+async function paSave(id, blob, meta) {
+  paMeta()[id] = { ...meta, at: meta.at || Date.now() };
+  saveState(state);
+  try { await paLocal('put', id, blob); } catch (e) { console.warn('Could not queue recording', e); }
+  paUrlCache.set(id, URL.createObjectURL(blob));
+  paFlush(false);
+}
+// Upload everything still waiting. interactive=true when called from a button.
+async function paFlush(interactive) {
+  if (paBusy) return;
+  const waiting = Object.entries(state._parler_audio || {}).filter(([, m]) => !m.driveId && !m.lost);
+  if (!waiting.length) return;
+  paBusy = true; paMsg = ''; paRefresh();
+  let up = 0;
+  try {
+    for (const [id, m] of waiting) {
+      const blob = await paLocal('get', id).catch(() => null);
+      if (!blob) continue; // recorded on another device — that device uploads it
+      m.driveId = await paUpload(blob, paFileName(m), interactive);
+      state._parler_audio[id] = m; saveState(state);
+      await paLocal('del', id).catch(() => {});
+      up++;
+    }
+    paMsg = up ? `✓ Uploaded ${up} recording${up > 1 ? 's' : ''} to Google Drive` : '';
+  } catch (e) {
+    const m = e.message || String(e);
+    paMsg = m === 'NO_CLIENT' || m === 'NEED_CONNECT' ? '' : 'Drive upload paused — ' + m;
+  }
+  paBusy = false; paRefresh();
+}
+function paRefresh() { const el = document.getElementById('paDriveBar'); if (el) el.outerHTML = paDriveBarHTML(); }
+// Get a recording as a blob URL: from the device queue, else from Drive.
+async function paUrl(id, interactive) {
+  if (paUrlCache.has(id)) return paUrlCache.get(id);
+  let blob = await paLocal('get', id).catch(() => null);
+  if (!blob) {
+    const m = (state._parler_audio || {})[id];
+    if (!m || !m.driveId) throw new Error(m ? 'This recording is still on the device where you made it — it uploads to Drive the next time you open Parler there.' : 'Recording not found.');
+    try { blob = await (await paDrive('drive/v3/files/' + m.driveId + '?alt=media', {}, interactive)).blob(); }
+    catch (e) { if (e.status === 404) { m.lost = true; saveState(state); throw new Error('That recording is no longer in your Google Drive.'); } throw e; }
+  }
+  const url = URL.createObjectURL(blob);
+  paUrlCache.set(id, url);
+  return url;
+}
+async function paBlob(id, interactive) { const url = await paUrl(id, interactive); return await (await fetch(url)).blob(); }
+function paErrText(e) {
+  const m = e.message || String(e);
+  if (m === 'NO_CLIENT') return 'Google Drive isn’t set up yet — see “Set up Google Drive” under the recorder.';
+  if (m === 'NEED_CONNECT') return 'Connect Google Drive to play this.';
+  return m;
+}
+// ▶ button → audio player (the tap also lets Google sign in if needed)
+async function paPlay(id, btn) {
+  const orig = btn.textContent; btn.disabled = true; btn.textContent = '…';
+  try {
+    const url = await paUrl(id, true);
+    const a = document.createElement('audio'); a.controls = true; a.src = url; a.style.cssText = 'height:34px;max-width:100%;vertical-align:middle';
+    btn.replaceWith(a); a.play().catch(() => {});
+  } catch (e) { btn.disabled = false; btn.textContent = orig; btn.title = paErrText(e); alertLite(btn, paErrText(e)); }
+}
+function alertLite(anchor, msg) {
+  const d = document.createElement('div'); d.textContent = msg; d.style.cssText = 'font-size:11px;color:var(--coral);margin-top:4px';
+  anchor.insertAdjacentElement('afterend', d); setTimeout(() => d.remove(), 6000);
+}
+function paPlayBtn(id, label) {
+  if (!id || !(state._parler_audio || {})[id]) return '';
+  if (paUrlCache.has(id)) return `<audio controls src="${paUrlCache.get(id)}" style="height:34px;max-width:100%;vertical-align:middle"></audio>`;
+  return `<button class="btn" style="font-size:11px;padding:4px 10px" onclick="paPlay('${id}',this)">▶ ${parlerEsc(label || 'Play')}</button>`;
+}
+async function paConnect(btn) {
+  if (btn) { btn.disabled = true; btn.textContent = 'Connecting…'; }
+  try { await paGetToken(true); await paFolder(true); paMsg = '✓ Google Drive connected'; await paFlush(true); }
+  catch (e) { paMsg = paErrText(e); }
+  paRefresh();
+}
+function paSaveClientId() {
+  const v = (document.getElementById('paClientId') || {}).value || '';
+  state._google_client_id = v.trim(); state._parler_drive_ok = false; saveState(state);
+  paMsg = v.trim() ? 'Saved — now tap “Connect Google Drive”.' : '';
+  paRefresh();
+}
+function paDriveBarHTML() {
+  const pending = paPendingCount(), cid = paClientId();
+  const connected = paToken && Date.now() < paTokenExp - 60000;
+  let body;
+  if (!cid) {
+    body = `<details><summary style="cursor:pointer;color:var(--amber)">☁️ Set up Google Drive to keep your recordings${pending ? ` · ${pending} waiting on this device` : ''}</summary>
+      <div style="margin-top:8px;line-height:1.55;color:var(--text2)">Paste the OAuth client ID from Google Cloud (Web application, origin <code>${parlerEsc(location.origin)}</code>, Google Drive API enabled):</div>
+      <div style="display:flex;gap:6px;margin-top:6px;flex-wrap:wrap"><input id="paClientId" placeholder="…apps.googleusercontent.com" style="flex:1;min-width:220px;background:var(--surface2);border:1px solid var(--border);border-radius:6px;color:var(--text);font-size:12px;padding:6px 9px">
+      <button class="btn" style="font-size:11px" onclick="paSaveClientId()">Save</button></div></details>`;
+  } else if (paBusy) {
+    body = `<span style="color:var(--purple)">⟳ Uploading to Google Drive…</span>`;
+  } else {
+    body = `<span>☁️ ${connected || state._parler_drive_ok ? 'Recordings save to Google Drive' : 'Google Drive not connected yet'}${pending ? ` · <span style="color:var(--amber)">${pending} waiting to upload</span>` : ''}</span>
+      ${!connected ? `<button class="btn" style="font-size:11px;padding:3px 10px;margin-left:8px" onclick="paConnect(this)">${state._parler_drive_ok ? 'Reconnect' : 'Connect Google Drive'}</button>`
+        : pending ? `<button class="btn" style="font-size:11px;padding:3px 10px;margin-left:8px" onclick="paFlush(true)">Upload now</button>` : ''}`;
+  }
+  return `<div id="paDriveBar" style="font-size:12px;color:var(--text3);margin-top:12px;padding-top:10px;border-top:1px solid var(--border)">${body}
+    ${paMsg ? `<div style="margin-top:5px;color:${/^✓|^Saved/.test(paMsg) ? 'var(--green)' : 'var(--coral)'}">${parlerEsc(paMsg)}</div>` : ''}</div>`;
+}
+
+// ══ Parler: saving reviews ══════════════════════════════════════════
+const PARLER_REVIEW_KEEP = 15;
+function parlerSaveReview(R) {
+  const keys = ['at','title','prompt','passage','transcript','corrections','stuck','good','focus','overall','recId','secs','corrected','outline','retakes'];
+  const o = {}; keys.forEach(k => { if (R[k] !== undefined) o[k] = R[k]; });
+  o.at = o.at || Date.now(); R.at = o.at; o.updatedAt = Date.now();
+  state._parler_reviews = [o, ...(state._parler_reviews || []).filter(x => x.at !== o.at)]
+    .sort((a, b) => b.at - a.at).slice(0, PARLER_REVIEW_KEEP);
+  saveState(state);
+}
+
+// ══ Parler: before / after ══════════════════════════════════════════
+// Word-level diff (LCS) between what you said and the corrected version.
+function parlerDiff(a, b) {
+  const A = String(a || '').split(/\s+/).filter(Boolean), B = String(b || '').split(/\s+/).filter(Boolean);
+  const norm = w => w.toLowerCase().replace(/[.,!?;:…«»"“”()]/g, '').replace(/[’]/g, "'");
+  const nA = A.map(norm), nB = B.map(norm), n = A.length, m = B.length;
+  const L = new Uint16Array((n + 1) * (m + 1));
+  for (let i = n - 1; i >= 0; i--) for (let j = m - 1; j >= 0; j--)
+    L[i * (m + 1) + j] = nA[i] === nB[j] ? L[(i + 1) * (m + 1) + j + 1] + 1 : Math.max(L[(i + 1) * (m + 1) + j], L[i * (m + 1) + j + 1]);
+  const out = []; let i = 0, j = 0;
+  const push = (t, w) => { const last = out[out.length - 1]; if (last && last.t === t) last.w.push(w); else out.push({ t, w: [w] }); };
+  while (i < n && j < m) {
+    if (nA[i] === nB[j]) { push('same', B[j]); i++; j++; }
+    else if (L[(i + 1) * (m + 1) + j] >= L[i * (m + 1) + j + 1]) { push('del', A[i]); i++; }
+    else { push('ins', B[j]); j++; }
+  }
+  while (i < n) push('del', A[i++]);
+  while (j < m) push('ins', B[j++]);
+  return out;
+}
+function parlerDiffHTML(a, b) {
+  return parlerDiff(a, b).map(p => {
+    const t = parlerEsc(p.w.join(' '));
+    if (p.t === 'del') return `<span style="color:var(--coral);text-decoration:line-through;text-decoration-thickness:1px">${t}</span>`;
+    if (p.t === 'ins') return `<span style="color:var(--green);background:var(--green-dim);border-radius:3px;padding:0 2px">${t}</span>`;
+    return t;
+  }).join(' ');
+}
+function parlerSetView(v) { if (parlerState.review) { parlerState.review.view = v; parlerRenderReview(); } }
+
+// Full corrected version + a rough outline for retelling
+async function parlerMakeCorrected() {
+  const R = parlerState.review;
+  if (!R || !R.transcript || R.passage) return;
+  R.making = true; R.makeErr = ''; parlerRenderReview();
+  const list = (R.corrections || []).slice(0, 80).map((c, i) => `${i + 1}. "${c.said}" → "${c.better}"`).join('\n') || 'none';
+  const p = `An intermediate (B1–B2) American adult spoke French aloud${R.prompt ? ` about this prompt: "${R.prompt}"` : ''}. Below is the verbatim transcript and the corrections a tutor made.
+
+TRANSCRIPT:
+"""${R.transcript}"""
+
+CORRECTIONS:
+${list}
+
+1. "corrected": rewrite the whole talk as the same person saying it correctly. Apply every correction above and fix any other real errors; drop hesitations (euh, um), false starts and repeats; replace any English with natural French. Keep THEIR ideas, order, level and voice — change only what needs changing, don't polish it into something they'd never say, and don't add ideas. Relaxed spoken French (on, no "ne") is fine.
+2. "outline": a rough outline of the talk for retelling it from memory: 5–7 points in the order they came up. Each point names a beat of the story in 2–6 words — a heading, NOT a sentence from the talk (e.g. "Arrivée à Pommard", "le problème avec l'entrepreneur"). Give it in French ("fr") and English ("en"). "cues": the corrected phrases (from the "→" side above, shortened to the key words) that belong to that part — 0 to 3 per point.
+Respond ONLY with valid JSON, no markdown:
+{"corrected":"…","outline":[{"fr":"…","en":"…","cues":["…"]}]}`;
+  try {
+    const s = parlerParseJSON(await parlerStreamAI(p, 6000), '{', '}');
+    R.corrected = String(s.corrected || '').trim();
+    R.outline = (s.outline || []).filter(o => o && o.fr).slice(0, 8);
+    if (!R.corrected) throw new Error('empty result');
+    R.view = 'marked';
+    parlerSaveReview(R);
+  } catch (e) { R.makeErr = 'Couldn’t write the corrected version — ' + (e.message || e) + '. Try again.'; }
+  R.making = false; parlerRenderReview();
+}
+
+// ══ Parler: retell (Redire) ═════════════════════════════════════════
+function parlerOutlineLang(l) { state._parler_outline_lang = l; saveState(state); parlerRenderReview(); }
+function parlerToggleCue(i) {
+  const s = parlerState.cueOpen || (parlerState.cueOpen = {});
+  s[i] = !s[i]; parlerRenderReview();
+}
+function parlerStartRetell() {
+  const R = parlerState.review;
+  if (!R || !R.outline || parlerState.recording || R.busy) return;
+  const first = R.secs || (state._parler_audio || {})[R.recId]?.secs || 0;
+  parlerState.retakeFor = R.at;
+  parlerState.retakeLimit = Math.max(180, Math.round(first * 1.5) || parlerState.minutes * 60);
+  parlerState.cueOpen = {};
+  parlerStartRec();
+}
+async function parlerRetakeDone(blob, type, ext, secs) {
+  const R = parlerState.review;
+  const reviewAt = parlerState.retakeFor; parlerState.retakeFor = null;
+  if (!R || R.at !== reviewAt) return;
+  const id = 'rec_' + Date.now();
+  paSave(id, blob, { at: Date.now(), secs, ext, mime: type, title: R.title, kind: 'retake', of: R.at });
+  R.retelling = { busy: true, status: 'Preparing the audio…', err: '' };
+  parlerRenderReview();
+  try {
+    const transcript = await parlerTranscribeBlob(blob, msg => { R.retelling.status = msg; parlerReviewStatus2(msg); });
+    R.retelling.status = 'Comparing with your first take…'; parlerRenderReview();
+    const res = await parlerCompareRetake(R, transcript);
+    const take = { at: Date.now(), recId: id, secs, transcript, ...res };
+    R.retakes = [take, ...(R.retakes || [])];
+    R.openTake = take.at;
+    parlerSaveReview(R);
+    R.retelling = null;
+  } catch (e) {
+    R.retelling = { busy: false, err: 'Couldn’t check the retelling — ' + (e.message || e) + '. Your recording is saved; play it below.' };
+  }
+  parlerRenderReview();
+}
+function parlerReviewStatus2(msg) { const el = document.getElementById('parlerRetellStatus'); if (el) el.textContent = msg; }
+async function parlerTranscribeBlob(blob, onStatus) {
+  const { data, rate } = await parlerDecode(blob);
+  const pieces = parlerSplit(data, rate), texts = new Array(pieces.length).fill('');
+  const mins = Math.max(1, Math.round(data.length / rate / 60));
+  let done = 0;
+  const say = () => onStatus && onStatus(`Listening to ${mins} minute${mins > 1 ? 's' : ''} of French… ${done}/${pieces.length}`);
+  say();
+  await parlerPool(pieces.map((p, i) => async () => {
+    if (parlerRms(p) >= 0.003) texts[i] = await parlerTranscribeChunk(parlerWavB64(p, rate));
+    done++; say();
+  }), 3);
+  const t = texts.filter(Boolean).join(' ').replace(/\s+/g, ' ').trim();
+  if (!t) throw new Error('No speech found in that recording.');
+  return t;
+}
+async function parlerCompareRetake(R, transcript) {
+  const corr = (R.corrections || []).slice(0, 60);
+  const list = corr.map((c, i) => `${i + 1}. said "${c.said}" → should be "${c.better}"`).join('\n') || 'none';
+  const p = `An intermediate (B1–B2) American adult spoke French about a topic, got corrections, then studied them and RETOLD the same talk from a rough outline. Check what stuck.
+
+CORRECTIONS FROM THE FIRST TAKE:
+${list}
+
+RETELLING (verbatim speech-to-text — it may mis-hear a few words):
+"""${transcript}"""
+
+For each numbered correction decide:
+- "fixed": the retelling now says that idea correctly (the corrected form or another correct way to say it)
+- "repeated": the same kind of mistake appears again for that idea
+- "skipped": that idea or phrase didn't come up in the retelling
+"heard": a short excerpt from the retelling showing it (empty if skipped).
+Then list "new": other real errors in the retelling that aren't covered above (max 15; skip hesitations and relaxed spoken French), in the same style as a tutor.
+"overall": 2 honest, encouraging sentences in English comparing this take with the first.
+Respond ONLY with valid JSON, no markdown:
+{"overall":"…","items":[{"n":1,"status":"fixed|repeated|skipped","heard":"…"}],"new":[{"said":"…","better":"…","english":"…","why":"max 15 words"}]}`;
+  const s = parlerParseJSON(await parlerStreamAI(p, 5000), '{', '}');
+  const items = corr.map((c, i) => {
+    const r = (s.items || []).find(x => +x.n === i + 1) || {};
+    return { said: c.said, better: c.better, english: c.english || '', why: c.why || '', status: ['fixed', 'repeated', 'skipped'].includes(r.status) ? r.status : 'skipped', heard: r.heard || '' };
+  });
+  return { overall: s.overall || '', items, fresh: (s.new || []).filter(x => x && x.better) };
+}
+function parlerOpenTake(at) { if (parlerState.review) { parlerState.review.openTake = parlerState.review.openTake === at ? null : at; parlerRenderReview(); } }
+function parlerTakeToSRS(at, btn) {
+  const t = (parlerState.review?.retakes || []).find(x => x.at === at);
+  if (!t) return;
+  const items = [...t.items.filter(x => x.status === 'repeated'), ...(t.fresh || [])]
+    .map(c => ({ french: c.better, english: c.english || '', type: 'sentence', note: c.why || '' }));
+  const n = items.length ? parlerAddMined(items, 'Parler · Redire') : 0;
+  if (btn) { btn.textContent = n ? `✓ Added ${n}` : '✓ Already in Mes expressions'; btn.disabled = true; }
+}
+
+function renderParlerRetell(R) {
+  if (R.passage || !R.transcript || R.busy) return '';
+  const head = `<div style="font-size:15px;font-weight:600;color:var(--text);margin-top:18px;padding-top:14px;border-top:1px solid var(--border)">🔁 Redire <span style="font-weight:400;font-size:12px;color:var(--text3)">· retell it from an outline</span></div>`;
+  if (!R.outline || !R.outline.length) return head + `<div style="font-size:12px;color:var(--text3);margin:4px 0 8px">Needs the corrected version first.</div>`;
+  const lang = state._parler_outline_lang === 'en' ? 'en' : 'fr';
+  const rec = parlerState.recording && parlerState.retakeFor === R.at;
+  const lim = parlerState.retakeLimit || 300;
+  const T = R.retelling;
+  const outline = `<ol style="margin:8px 0 0;padding-left:22px">${R.outline.map((o, i) => {
+      const open = parlerState.cueOpen?.[i], cues = (o.cues || []).filter(Boolean);
+      return `<li style="font-size:${rec ? '18px' : '14px'};color:var(--text);margin:${rec ? '10px' : '5px'} 0;line-height:1.35">
+        <span>${parlerEsc(lang === 'en' ? (o.en || o.fr) : o.fr)}</span>
+        ${cues.length ? `<button onclick="parlerToggleCue(${i})" style="background:none;border:none;color:var(--text3);cursor:pointer;font-size:11px;padding:0 4px">${open ? 'hide' : 'cue'}</button>` : ''}
+        ${open ? `<div style="font-size:13px;color:var(--green);font-family:'Playfair Display',serif;font-style:italic;margin-top:2px">${cues.map(parlerEsc).join(' · ')}</div>` : ''}
+      </li>`; }).join('')}</ol>`;
+  const controls = rec
+    ? `<div style="display:flex;align-items:center;gap:12px;margin-top:12px">
+        <span id="parlerRetellClock" style="font-variant-numeric:tabular-nums;font-size:22px;font-weight:600;color:var(--coral)">${parlerFmt(lim - parlerState.elapsed)}</span>
+        <button class="btn" style="border-color:var(--coral);color:var(--coral)" onclick="parlerStopRec()">■ Stop</button></div>`
+    : T && T.busy ? `<div style="font-size:13px;color:var(--purple);margin-top:10px">⟳ <span id="parlerRetellStatus">${parlerEsc(T.status)}</span></div>`
+    : `<div style="display:flex;align-items:center;gap:10px;margin-top:12px;flex-wrap:wrap">
+        <button class="btn btn-primary" onclick="parlerStartRetell()" ${parlerState.recording ? 'disabled' : ''}>● Retell it</button>
+        <span style="font-size:11px;color:var(--text3)">Outline in <a href="#" onclick="parlerOutlineLang('fr');return false" style="color:${lang === 'fr' ? 'var(--text)' : 'var(--text3)'}">français</a> · <a href="#" onclick="parlerOutlineLang('en');return false" style="color:${lang === 'en' ? 'var(--text)' : 'var(--text3)'}">English</a></span></div>`;
+  const intro = rec ? '' : `<div style="font-size:12px;color:var(--text3);margin-top:4px;line-height:1.5">Study the corrected version above as long as you like. When you start, the transcripts disappear — tell it again from these points, working in the corrected sentences. Tap “cue” on a point only if you’re stuck.</div>`;
+  const takes = (R.retakes || []).map((t, k) => {
+    const fixed = t.items.filter(x => x.status === 'fixed').length, rep = t.items.filter(x => x.status === 'repeated').length;
+    const asked = fixed + rep, open = R.openTake === t.at;
+    const row = (x, col, label) => `<div style="padding:6px 0;border-top:1px solid var(--border);font-size:13px">
+        <span style="font-size:10px;color:${col};text-transform:uppercase;letter-spacing:.05em">${label}</span>
+        <span style="color:var(--green);font-family:'Playfair Display',serif;font-style:italic;margin-left:4px">${parlerEsc(x.better)}</span>
+        ${x.heard ? `<div style="font-size:12px;color:var(--text2);margin-top:2px">You said: « ${parlerEsc(x.heard)} »</div>` : ''}
+        ${x.why && label !== 'Fixed' ? `<div style="font-size:12px;color:var(--text3)">${parlerEsc(x.why)}</div>` : ''}</div>`;
+    const detail = open ? `<div style="margin-top:8px">
+        ${t.overall ? `<div style="font-size:13px;color:var(--text);line-height:1.5;margin-bottom:8px">${parlerEsc(t.overall)}</div>` : ''}
+        <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:8px">
+          <span style="font-size:11px;color:var(--text3)">First take</span> ${paPlayBtn(R.recId, 'Play') || '<span style="font-size:11px;color:var(--text3)">(not saved)</span>'}
+          <span style="font-size:11px;color:var(--text3);margin-left:6px">This take</span> ${paPlayBtn(t.recId, 'Play')}</div>
+        ${t.items.filter(x => x.status === 'repeated').map(x => row(x, 'var(--coral)', 'Came back')).join('')}
+        ${(t.fresh || []).map(x => row({ ...x, heard: x.said }, 'var(--amber)', 'New')).join('')}
+        ${t.items.filter(x => x.status === 'fixed').map(x => row(x, 'var(--green)', 'Fixed')).join('')}
+        ${rep + (t.fresh || []).length ? `<button class="btn" style="font-size:11px;margin-top:8px" onclick="parlerTakeToSRS(${t.at},this)">+ Add the ${rep + (t.fresh || []).length} to work on to Mes expressions</button>` : ''}
+        <details style="margin-top:8px"><summary style="font-size:12px;color:var(--text3);cursor:pointer">Transcript of this take</summary>
+          <div style="font-size:13px;color:var(--text2);line-height:1.55;margin-top:6px">${parlerEsc(t.transcript)}</div></details>
+      </div>` : '';
+    return `<div style="background:var(--surface2);border-radius:var(--radius-sm);padding:10px 12px;margin-top:8px">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;cursor:pointer" onclick="parlerOpenTake(${t.at})">
+        <span style="font-size:13px;color:var(--text)">Take ${R.retakes.length - k + 1} · ${new Date(t.at).toLocaleDateString('fr-FR', { day:'numeric', month:'short' })}</span>
+        <span style="font-size:12px"><span style="color:var(--green)">${fixed}/${asked || 0} fixed</span>${rep ? ` · <span style="color:var(--coral)">${rep} came back</span>` : ''}${(t.fresh || []).length ? ` · <span style="color:var(--amber)">${t.fresh.length} new</span>` : ''} <span style="color:var(--text3)">${open ? '▴' : '▾'}</span></span>
+      </div>${detail}</div>`;
+  }).join('');
+  return head + intro + outline + controls + (T && T.err ? `<div style="font-size:12px;color:var(--coral);margin-top:8px">${parlerEsc(T.err)}</div>` : '') + takes;
+}
+
+// Before/after panel (shown above the corrections list)
+function renderParlerBeforeAfter(R) {
+  if (R.passage || !R.transcript || R.busy) return '';
+  if (!R.corrected) {
+    return `<div style="margin:12px 0;padding:10px 12px;background:var(--surface2);border-radius:var(--radius-sm);font-size:13px">
+      ${R.making ? `<span style="color:var(--purple)">⟳ Writing the corrected version and an outline…</span>`
+        : `<button class="btn btn-primary" style="font-size:12px" onclick="parlerMakeCorrected()">✨ Corrected version + outline to retell it</button>`}
+      ${R.makeErr ? `<div style="color:var(--coral);font-size:12px;margin-top:6px">${parlerEsc(R.makeErr)}</div>` : ''}</div>`;
+  }
+  if (parlerState.recording && parlerState.retakeFor === R.at) return ''; // hidden while retelling
+  const v = R.view || 'marked';
+  const tab = (id, label) => `<button onclick="parlerSetView('${id}')" style="font-size:11px;padding:3px 10px;border-radius:12px;border:1px solid ${v === id ? 'var(--green)' : 'var(--border)'};background:${v === id ? 'var(--green-dim)' : 'none'};color:${v === id ? 'var(--text)' : 'var(--text3)'};cursor:pointer">${label}</button>`;
+  const body = v === 'original' ? parlerEsc(R.transcript) : v === 'corrected' ? parlerEsc(R.corrected) : parlerDiffHTML(R.transcript, R.corrected);
+  return `<div style="margin:12px 0">
+    <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">${tab('marked', 'Changes marked')}${tab('corrected', 'Corrected')}${tab('original', 'What you said')}
+      <span style="margin-left:auto">${paPlayBtn(R.recId, 'Play your recording')}</span></div>
+    <div style="font-size:14px;line-height:1.7;color:var(--text);margin-top:10px;max-height:340px;overflow:auto;padding:10px 12px;background:var(--surface2);border-radius:var(--radius-sm)">${body}</div>
+    <div style="margin-top:6px;font-size:11px"><a href="#" onclick="parlerMakeCorrected();return false" style="color:var(--text3)">↻ Rewrite corrected version</a></div>
+  </div>`;
+}
+
+// Earlier talks saved to Drive that haven't been corrected yet
+function parlerSavedTalksHTML() {
+  const inSession = new Set(parlerState.recordings.map(r => r.id));
+  const reviewed = new Set((state._parler_reviews || []).map(r => r.recId).filter(Boolean));
+  const list = Object.entries(state._parler_audio || {}).filter(([id, m]) => m.kind === 'talk' && !m.lost && !inSession.has(id) && !reviewed.has(id))
+    .sort((a, b) => b[1].at - a[1].at).slice(0, 5);
+  if (!list.length) return '';
+  return `<div style="margin-top:12px;padding-top:10px;border-top:1px solid var(--border)">
+    <div style="color:var(--text3);font-size:10px;letter-spacing:.07em;text-transform:uppercase;margin-bottom:7px">Earlier talks, not corrected yet</div>
+    ${list.map(([id, m]) => `<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px">
+      ${paPlayBtn(id, 'Play')}
+      <span style="font-size:11px;color:var(--text3)">${new Date(m.at).toLocaleDateString('fr-FR', { day:'numeric', month:'short' })}${m.secs ? ' · ' + parlerFmt(m.secs) : ''}${m.title ? ' · ' + parlerEsc(m.title) : ''}</span>
+      <button class="btn btn-primary" style="font-size:11px;padding:4px 10px" onclick="parlerAnalyze('${id}')" ${parlerState.review?.busy || parlerState.recording ? 'disabled' : ''}>✍️ Corriger</button>
+    </div>`).join('')}</div>`;
 }
 function parlerCurrentPassage() {
   const P = parlerState.prompt;
@@ -7447,9 +7915,8 @@ Respond ONLY with valid JSON, no markdown:
   try {
     const s = parlerParseJSON(await parlerStreamAI(p, 3500), '{', '}');
     Object.assign(R, { corrections:s.corrections || [], focus:s.focus || [], overall:s.overall || '', good:(s.good || []).slice(0, 4), busy:false, status:'' });
-    state._parler_reviews = [{ at:R.at || Date.now(), title:R.title, prompt:R.prompt, passage:R.passage, transcript:R.transcript, corrections:R.corrections, stuck:[], good:R.good, focus:R.focus, overall:R.overall },
-      ...(state._parler_reviews || []).filter(x => x.at !== R.at)].slice(0, 8);
-    saveState(state);
+    R.stuck = [];
+    parlerSaveReview(R);
   } catch (e) {
     Object.assign(R, { busy:false, status:'', error:'Couldn’t compare the reading — ' + (e.message || e) + '. Use “Re-correct” to try again.' });
   }
@@ -7457,7 +7924,7 @@ Respond ONLY with valid JSON, no markdown:
 }
 function parlerOpenReview(i) {
   const r = (state._parler_reviews || [])[i];
-  if (r) { parlerState.review = { ...r, busy:false, status:'', error:'' }; parlerRenderReview(); }
+  if (r) { parlerState.cueOpen = {}; parlerState.review = { ...r, busy:false, status:'', error:'' }; parlerRenderReview(); }
 }
 function parlerCloseReview() { parlerState.review = null; parlerRenderReview(); }
 function parlerAddCorrection(i, btn) {
@@ -7471,7 +7938,9 @@ function parlerLoadFile(input) {
   if (!f) return;
   const ext = (f.name.split('.').pop() || 'webm').toLowerCase();
   // In Accent mode, a loaded file is assumed to be a reading of the passage on screen
-  parlerState.recordings.unshift({ id:'rec_' + Date.now(), url:URL.createObjectURL(f), blob:f, secs:0, label:'File', title:f.name, prompt:'', passage:parlerCurrentPassage(), at:f.lastModified || Date.now(), ext });
+  const fid = 'rec_' + Date.now();
+  parlerState.recordings.unshift({ id:fid, url:URL.createObjectURL(f), blob:f, secs:0, label:'File', title:f.name, prompt:'', passage:parlerCurrentPassage(), at:f.lastModified || Date.now(), ext });
+  paSave(fid, f, { at:f.lastModified || Date.now(), secs:0, ext, mime:f.type || '', title:f.name.replace(/\.[^.]+$/, ''), kind:'talk' });
   input.value = '';
   renderContent();
 }
@@ -7483,9 +7952,10 @@ function renderParlerReview() {
     if (!past.length) return '<div id="parlerReview"></div>';
     return `<div id="parlerReview" class="day-panel" style="padding:.9rem 1.2rem;margin-bottom:1rem">
       <div style="color:var(--text3);font-size:10px;letter-spacing:.07em;text-transform:uppercase;margin-bottom:7px">Past corrections</div>
-      ${past.map((p, i) => `<button class="btn" style="font-size:11px;padding:3px 10px;margin:0 6px 6px 0" onclick="parlerOpenReview(${i})">${new Date(p.at).toLocaleDateString('fr-FR', { day:'numeric', month:'short' })} · ${parlerEsc((p.title || 'Parler').slice(0, 40))} · ${p.corrections.length} ✎</button>`).join('')}
+      ${past.map((p, i) => `<button class="btn" style="font-size:11px;padding:3px 10px;margin:0 6px 6px 0" onclick="parlerOpenReview(${i})">${new Date(p.at).toLocaleDateString('fr-FR', { day:'numeric', month:'short' })} · ${parlerEsc((p.title || 'Parler').slice(0, 40))} · ${p.corrections.length} ✎${(p.retakes || []).length ? ` · 🔁 ${p.retakes.length}` : ''}</button>`).join('')}
     </div>`;
   }
+  const retellRec = parlerState.recording && parlerState.retakeFor === R.at;
   const kindColor = { grammar:'var(--purple)', agreement:'var(--purple)', gender:'var(--purple)', tense:'var(--purple)', preposition:'var(--purple)', 'word order':'var(--purple)', vocab:'var(--blue)', anglicism:'var(--amber)', phrasing:'var(--text3)' };
   const focus = (R.focus || []).length || R.overall ? `<div style="background:var(--surface2);border-radius:var(--radius-sm);padding:12px 14px;margin:12px 0">
       ${R.overall ? `<div style="font-size:13px;color:var(--text);line-height:1.5;margin-bottom:${(R.focus || []).length ? '10px' : '0'}">${parlerEsc(R.overall)}</div>` : ''}
@@ -7514,14 +7984,16 @@ function renderParlerReview() {
     ${R.passage ? `<div style="font-size:11px;color:var(--text3);margin-top:6px">Accent check: compares what a French transcriber heard with the text you read. It shows which words weren't clear — it can't rate rhythm, intonation or how French you sound overall.</div>` : ''}
     ${R.busy ? `<div style="font-size:13px;color:var(--purple);margin-top:10px">⟳ <span id="parlerRevStatus">${parlerEsc(R.status)}</span></div>` : ''}
     ${R.error ? `<div style="font-size:12px;color:var(--coral);margin-top:10px">${parlerEsc(R.error)}</div>` : ''}
-    ${focus}
-    ${list ? `<div style="margin-top:8px">${list}</div>` : (!R.busy && R.transcript && !R.error ? `<div style="font-size:13px;color:var(--green);margin-top:10px">Nothing to correct — très bien !</div>` : '')}
-    ${good}
-    ${stuckNote}
-    ${R.transcript ? `<details style="margin-top:12px"><summary style="font-size:12px;color:var(--text3);cursor:pointer">Transcript — fix anything the transcriber mis-heard, then re-correct</summary>
+    ${retellRec ? '' : focus}
+    ${renderParlerBeforeAfter(R)}
+    ${retellRec ? '' : list ? `<div style="margin-top:8px">${list}</div>` : (!R.busy && R.transcript && !R.error ? `<div style="font-size:13px;color:var(--green);margin-top:10px">Nothing to correct — très bien !</div>` : '')}
+    ${retellRec ? '' : good}
+    ${retellRec ? '' : stuckNote}
+    ${R.transcript && !retellRec ? `<details style="margin-top:12px"><summary style="font-size:12px;color:var(--text3);cursor:pointer">Transcript — fix anything the transcriber mis-heard, then re-correct</summary>
       <textarea id="parlerTranscript" style="width:100%;min-height:140px;margin-top:8px;background:var(--surface2);color:var(--text);border:1px solid var(--border);border-radius:var(--radius-sm);padding:10px;font-family:Inter,sans-serif;font-size:13px;line-height:1.5;box-sizing:border-box;resize:vertical">${parlerEsc(R.transcript)}</textarea>
       <div class="btn-row" style="justify-content:flex-start;margin-top:6px"><button class="btn" onclick="${R.passage ? 'parlerAccentReview(true)' : 'parlerCorrect(true)'}" ${R.busy ? 'disabled' : ''}>↻ Re-correct</button></div>
     </details>` : ''}
+    ${renderParlerRetell(R)}
   </div>`;
 }
 
@@ -7632,7 +8104,7 @@ function renderParlerHTML() {
     </div>
     ${parlerState.error ? `<div style="font-size:12px;color:var(--coral);margin-top:10px;text-align:center">${parlerEsc(parlerState.error)}</div>` : ''}
     ${parlerState.recordings.length ? `<div style="margin-top:14px;padding-top:10px;border-top:1px solid var(--border)">
-      <div style="color:var(--text3);font-size:10px;letter-spacing:.07em;text-transform:uppercase;margin-bottom:7px">Listen back (this session only — download to keep)</div>
+      <div style="color:var(--text3);font-size:10px;letter-spacing:.07em;text-transform:uppercase;margin-bottom:7px">Listen back</div>
       ${parlerState.recordings.map(r => `<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px">
         <audio controls src="${r.url}" style="height:34px;flex:1;min-width:200px"></audio>
         <span style="font-size:11px;color:var(--text3)">${r.secs ? parlerFmt(r.secs) + ' · ' : ''}${parlerEsc(r.label)}${r.title ? ' · ' + parlerEsc(r.title) : ''}</span>
@@ -7640,6 +8112,8 @@ function renderParlerHTML() {
         ${r.blob ? `<button class="btn btn-primary" style="font-size:11px;padding:4px 10px" onclick="parlerAnalyze('${r.id}')" ${parlerState.review?.busy || parlerState.recording ? 'disabled' : ''} title="Transcribe this recording and get corrections">✍️ Corriger</button>` : ''}
       </div>`).join('')}
     </div>` : ''}
+    ${parlerSavedTalksHTML()}
+    ${paDriveBarHTML()}
     ${parlerState.recording ? '' : `<div style="margin-top:10px;text-align:center"><label style="font-size:11px;color:var(--text3);cursor:pointer">📂 Or load a saved recording to correct
       <input type="file" accept="audio/*,video/webm,.webm,.m4a,.mp3,.wav,.ogg" style="display:none" onchange="parlerLoadFile(this)"></label></div>`}
   </div>`;
