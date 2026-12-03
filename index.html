@@ -502,11 +502,10 @@ let syncTimer = null; // debounce timer for cloud sync
 // Load all user data from Supabase into localStorage
 async function supaLoadState() {
   if (!supaUser) return;
-  const { data, error } = await supa.from('user_state').select('*').eq('user_id', supaUser.id).single();
-  if (error || !data) return;
-  // Only overwrite localStorage if Supabase has data (non-empty)
-  if (data.state && Object.keys(data.state).length > 0)
-    localStorage.setItem('fpl_state_v4', JSON.stringify(data.state));
+  const data = await supaFetchRow();
+  if (!data) return;
+  // Merge (not overwrite) state, grammar notes and my words with what this device has
+  supaMergeCloud(data);
   // vocab_bank is NOT loaded from user_state — it always comes fresh from the vocab_bank table
   if (data.grammar_srs && Object.keys(data.grammar_srs).length > 0)
     localStorage.setItem('fpl_grammar_srs_v2', JSON.stringify(data.grammar_srs));
@@ -514,10 +513,8 @@ async function supaLoadState() {
     localStorage.setItem('fpl_grammar_scores', JSON.stringify(data.grammar_scores));
   if (typeof data.grammar_streak === 'number')
     localStorage.setItem('fpl_grammar_streak', String(data.grammar_streak));
-  if (data.grammar_notes && data.grammar_notes.length > 0)
-    localStorage.setItem('fpl_grammar_notes', JSON.stringify(data.grammar_notes));
-  if (data.my_words && data.my_words.length > 0)
-    localStorage.setItem('fpl_my_words', JSON.stringify(data.my_words));
+  // Push the merged result back so the cloud gets anything only this device had
+  supaSyncState();
 }
 
 // Build the sync payload from localStorage
@@ -538,14 +535,101 @@ function buildSyncPayload() {
 function supaSyncState() {
   if (!supaUser) return;
   clearTimeout(syncTimer);
-  syncTimer = setTimeout(async () => {
-    await supa.from('user_state').upsert(buildSyncPayload(), { onConflict: 'user_id' });
-  }, 800); // 800ms debounce
+  syncTimer = setTimeout(() => { syncTimer = null; supaSyncNow(); }, 800); // 800ms debounce
+}
+
+// ── Merge sync ──────────────────────────────────────────────────
+// Lists (Mes expressions, grammar notes, my words) and SRS progress are merged
+// item by item with the cloud copy, so a stale tab or another device can't wipe
+// out what was added elsewhere. syncBase remembers which items this tab last saw
+// in the cloud: an item missing on one side was deleted if it was in the base,
+// and is new if it wasn't. Everything else in `state` comes from whichever copy
+// was saved most recently (_savedAt).
+let syncBase = (() => { try { return JSON.parse(localStorage.getItem('fpl_sync_base') || 'null'); } catch { return null; } })();
+let lastCloud = null;
+const syncKeyMined = w => (w && w.id) || '';
+const syncKeyNote  = n => (n && (n.exp || n.question)) || '';
+const syncKeyWord  = w => String((w && w.french) || '').toLowerCase().trim();
+
+function syncMergeList(local, cloud, keyFn, baseKeys, dupKeyFn) {
+  local = Array.isArray(local) ? local : [];
+  cloud = Array.isArray(cloud) ? cloud : [];
+  const base = Array.isArray(baseKeys) ? new Set(baseKeys) : null;
+  const ck = new Set(cloud.map(keyFn));
+  // Keep local items still in the cloud, plus local items the cloud never had (new here).
+  const kept = local.filter(x => { const k = keyFn(x); return ck.has(k) || !base || !base.has(k); });
+  const lk = new Set(kept.map(keyFn));
+  const dup = dupKeyFn ? new Set(kept.map(dupKeyFn)) : null;
+  // Add cloud items this tab has never seen (added elsewhere); skip ones deleted here.
+  const extra = cloud.filter(x => {
+    const k = keyFn(x);
+    if (lk.has(k) || (base && base.has(k))) return false;
+    if (dup) { const d = dupKeyFn(x); if (dup.has(d)) return false; dup.add(d); }
+    return true;
+  });
+  return [...extra, ...kept];
+}
+
+function syncMergeSRS(local, cloud) {
+  const out = { ...(cloud || {}) };
+  Object.entries(local || {}).forEach(([id, l]) => {
+    const c = out[id];
+    if (!c || (l.seen || 0) > (c.seen || 0) || ((l.seen || 0) === (c.seen || 0) && (l.due || 0) >= (c.due || 0))) out[id] = l;
+  });
+  return out;
+}
+
+// Merge a cloud row into this tab's memory + localStorage. Returns true if any list changed.
+function supaMergeCloud(row) {
+  if (!row) return false;
+  const cs = (row.state && typeof row.state === 'object') ? row.state : {};
+  const b = syncBase || {};
+  const sig = () => [(state._mined || []).map(syncKeyMined).join(','), grammarNotes.length, myWordList.length].join('|');
+  const before = sig();
+  if (Object.keys(state).length === 0 || (cs._savedAt || 0) > (state._savedAt || 0)) {
+    // Cloud copy is newer: take its non-list keys
+    Object.keys(cs).forEach(k => { if (k !== '_mined' && k !== '_vocab2') state[k] = cs[k]; });
+  }
+  state._mined  = syncMergeList(state._mined, cs._mined, syncKeyMined, b.mined, w => pkKey(w.french));
+  state._vocab2 = syncMergeSRS(state._vocab2, cs._vocab2);
+  grammarNotes  = syncMergeList(grammarNotes, row.grammar_notes, syncKeyNote, b.notes);
+  myWordList    = syncMergeList(myWordList, row.my_words, syncKeyWord, b.words);
+  try {
+    localStorage.setItem('fpl_state_v4', JSON.stringify(state));
+    localStorage.setItem('fpl_grammar_notes', JSON.stringify(grammarNotes));
+    localStorage.setItem(MY_WORDS_KEY, JSON.stringify(myWordList));
+  } catch {}
+  syncBase = { mined: state._mined.map(syncKeyMined), notes: grammarNotes.map(syncKeyNote), words: myWordList.map(syncKeyWord) };
+  try { localStorage.setItem('fpl_sync_base', JSON.stringify(syncBase)); } catch {}
+  lastCloud = row;
+  return sig() !== before;
+}
+
+async function supaFetchRow() {
+  const { data, error } = await supa.from('user_state').select('*').eq('user_id', supaUser.id).single();
+  return error ? null : data;
+}
+
+// Pull the cloud copy, merge it in, and push the merged result back.
+let syncRunning = null;
+async function supaSyncNow() {
+  if (!supaUser) return false;
+  if (syncRunning) { await syncRunning; }
+  syncRunning = (async () => {
+    let changed = false;
+    try { const row = await supaFetchRow(); if (row) changed = supaMergeCloud(row); } catch (e) { console.warn('Sync pull failed', e); }
+    const payload = buildSyncPayload();
+    await supa.from('user_state').upsert(payload, { onConflict: 'user_id' });
+    lastCloud = payload;
+    return changed;
+  })();
+  try { return await syncRunning; } finally { syncRunning = null; }
 }
 
 // Flush sync immediately using keepalive fetch — safe when page is backgrounded on iOS
 function supaSyncFlush() {
-  if (!supaUser || !supaSession) return;
+  // Only flush a change that hasn't synced yet — never push a stale copy just for being hidden
+  if (!supaUser || !supaSession || !syncTimer) return;
   clearTimeout(syncTimer);
   syncTimer = null;
   try {
@@ -566,6 +650,9 @@ function supaSyncFlush() {
 // On iOS Safari, the page gets suspended immediately when backgrounded — flush before that happens
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'hidden') supaSyncFlush();
+  // Coming back to this tab: pull in anything added on another device or tab
+  else if (document.visibilityState === 'visible' && supaUser)
+    supaSyncNow().then(changed => { if (changed) { renderNav(); renderContent(); } }).catch(() => {});
 });
 window.addEventListener('pagehide', supaSyncFlush);
 
@@ -607,7 +694,7 @@ const ANTHROPIC_API_URL = '/.netlify/functions/claude';
 function getApiKey() { return true; } // API key handled server-side via Netlify function
 
 function loadState() { try { return JSON.parse(localStorage.getItem('fpl_state_v4') || '{}'); } catch { return {}; } }
-function saveState(s) { try { localStorage.setItem('fpl_state_v4', JSON.stringify(s)); supaSyncState(); } catch {} }
+function saveState(s) { try { s._savedAt = Date.now(); localStorage.setItem('fpl_state_v4', JSON.stringify(s)); supaSyncState(); } catch {} }
 
 // One-time migration: merge any SRS/progress data from older state keys into v4
 (function migrateOldState() {
