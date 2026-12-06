@@ -5654,6 +5654,8 @@ function renderRTHTML(){
   if(rtState.mode==='endings')return `<div class="practice-screen">${head('Terminaisons','Type the ending')}${rtEndingsBody()}</div>`;
   if(rtState.mode==='pp')return `<div class="practice-screen">${head('Temps primitifs','Principal parts · spaced repetition')}${rtPPBody()}</div>`;
   if(rtState.mode==='assemble')return `<div class="practice-screen">${head('Assemblage','Stem + ending')}${rtAsmBody()}</div>`;
+  if(rtState.mode==='irr')return `<div class="practice-screen" style="max-width:740px">${head('Radicaux irréguliers','Pratique · hints on · misses come back')}${irrBody(false)}</div>`;
+  if(rtState.mode==='irrquiz')return `<div class="practice-screen" style="max-width:740px">${head('Radicaux irréguliers','Quiz · 20 questions')}${irrBody(true)}</div>`;
   return rtHubHTML();
 }
 
@@ -5666,6 +5668,10 @@ function rtHubHTML(){
   const card=(icon,title,desc,meta,mode,primary)=>`<button onclick="rtGo('${mode}')" class="day-panel" style="display:block;width:100%;text-align:left;padding:14px 16px;margin-bottom:10px;cursor:pointer;border:1px solid ${primary?'var(--blue)':'var(--border)'};font-family:Inter,sans-serif;color:var(--text)">
     <div style="display:flex;align-items:baseline;gap:8px;flex-wrap:wrap"><span style="font-size:18px">${icon}</span><span style="font-family:'Playfair Display',serif;font-size:17px;font-style:italic">${title}</span><span style="margin-left:auto;font-size:11px;color:var(--text3)">${meta}</span></div>
     <div style="font-size:12px;color:var(--text2);margin-top:4px">${desc}</div></button>`;
+  const irrHist=state._rtIrrQuiz||[],irrLast=irrHist[irrHist.length-1];
+  const irrMeta=irrLast?`last quiz ${irrLast.pct}%`:`${new Set(irrBank().map(e=>e.inf)).size} verbs · 4 families`;
+  const irrTiles=IRR_FAMS.map(f=>{const s=st['irr_'+f.id];const pct=s&&s.n?Math.round(s.c/s.n*100):null;
+    return `<div style="flex:1;min-width:92px;background:var(--surface2);border-radius:var(--radius-sm);padding:8px 10px"><div style="font-size:10px;color:var(--text3);text-transform:uppercase;letter-spacing:.05em">${f.short}</div><div style="font-size:18px;font-weight:600;color:${pct==null?'var(--text3)':pct>=85?'var(--green)':pct>=65?'var(--amber)':'var(--coral)'}">${pct==null?'—':pct+'%'}</div><div style="font-size:10px;color:var(--text3)">${s?s.n:0} tries</div></div>`;}).join('');
   const anchors=[['nous','drop -ons','Imparfait · subj. nous/vous','nous finiss<i>ons</i> → je finiss<b>ais</b>'],['ils','drop -ent','Subjonctif je/tu/il/ils','ils prenn<i>ent</i> → que je prenn<b>e</b>'],['infinitive','-re: drop the e','Futur · conditionnel','prendr<i>e</i> → je prendr<b>ai</b>']]
     .map(a=>`<div style="display:grid;grid-template-columns:78px 1fr;gap:2px 10px;padding:7px 0;border-bottom:1px solid var(--border)"><span style="font-weight:600;color:var(--blue)">${a[0]}</span><span style="font-size:12px;color:var(--text)">${a[2]}</span><span style="font-size:10px;color:var(--text3)">${a[1]}</span><span style="font-size:12px;color:var(--text2)">${a[3]}</span></div>`).join('');
   return `<div class="practice-screen" style="max-width:740px">
@@ -5679,9 +5685,12 @@ function rtHubHTML(){
     </div>
     ${card('🔚','Terminaisons','Drill the six ending sets until they are instant. About 30 endings in total.','12 cards','endings',false)}
     ${card('🗝️','Temps primitifs','Spaced repetition: see the infinitive, type je / nous / ils + participe passé.',`${dueN} due · ${newN} new · ${learned}/${total} learned`,'pp',dueN+newN>0)}
+    ${card('🔀','Radicaux irréguliers','The stems the anchors can’t give you: futur / conditionnel, présent, participes passés, subjonctif. Reference tables, hinted practice, then a 20-question quiz.',irrMeta,'irr',false)}
     ${card('🧩','Assemblage','Verb + tense + person → type the form. Feedback splits stem and ending and names the anchor.','10 questions or 60 s','assemble',dueN+newN===0)}
     <div style="font-size:10px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--text3);margin:16px 0 8px">Assemblage accuracy by tense</div>
     <div style="display:flex;gap:6px;flex-wrap:wrap">${tenseStats}</div>
+    <div style="font-size:10px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--text3);margin:16px 0 8px">Irregular stems accuracy</div>
+    <div style="display:flex;gap:6px;flex-wrap:wrap">${irrTiles}</div>
   </div>`;
 }
 
@@ -5837,6 +5846,286 @@ function rtAsmSubmit(){
   rtSave();
   if(rtState.timed&&ok){rtState.answered=false;rtState.idx++;rtState.queue.push(rtAsmPick());}
   renderContent();rtFocus();
+}
+
+// ── 4. Radicaux irréguliers — the stems the three anchors can't give you
+const IRR_FAMS=[{id:'futur',label:'Futur & conditionnel',short:'Futur / Cond.',icon:'🔮'},{id:'present',label:'Présent',short:'Présent',icon:'🕰️'},{id:'passe',label:'Passé (participes + imparfait)',short:'Passé',icon:'⏪'},{id:'subj',label:'Subjonctif',short:'Subjonctif',icon:'🌀'}];
+const IRR_END={futur:['ai','as','a','ons','ez','ont'],cond:['ais','ais','ait','ions','iez','aient'],imp:['ais','ais','ait','ions','iez','aient'],subj:['e','es','e','ions','iez','ent']};
+const IRR_TLABEL={futur:'Futur simple',cond:'Conditionnel',present:'Présent',imp:'Imparfait',subj:'Subjonctif',pp:'Passé composé'};
+const IRR_FRAME={futur:'Demain,',cond:'Avec plus de temps,',present:"Aujourd'hui,",imp:'Autrefois,',subj:'Il faut'};
+const IRR_PR=['je','tu','il','nous','vous','ils'];
+
+// [infinitive, English, futur stem, group, options]
+const IRR_FUT=[
+ ['être','to be','ser','short'],['faire','to do / make','fer','short'],['aller','to go','ir','short'],
+ ['avoir','to have','aur','aur'],['savoir','to know','saur','aur'],
+ ['pouvoir','can','pourr','rr'],['voir','to see','verr','rr'],['envoyer','to send','enverr','rr'],['courir','to run','courr','rr'],['mourir','to die','mourr','rr'],
+ ['vouloir','to want','voudr','dr'],['venir','to come','viendr','dr'],['devenir','to become','deviendr','dr'],['tenir','to hold','tiendr','dr'],['obtenir','to obtain','obtiendr','dr'],['valoir','to be worth','vaudr','dr'],['falloir','to be necessary','faudr','dr',{imp:1}],
+ ['devoir','must / to owe','devr','oir'],['recevoir','to receive','recevr','oir'],['pleuvoir','to rain','pleuvr','oir',{imp:1}],
+ ['acheter','to buy','achèter','sp'],['appeler','to call','appeller','sp'],['jeter','to throw','jetter','sp'],['nettoyer','to clean','nettoier','sp'],['essayer','to try','essaier','sp',{alt:['essayer']}],['payer','to pay','paier','sp',{alt:['payer']}],['cueillir','to pick','cueiller','sp']
+];
+// [infinitive, English, [je,tu,il,nous,vous,ils], group]
+const IRR_PRES=[
+ ['être','to be',['suis','es','est','sommes','êtes','sont'],'tot'],['avoir','to have',['ai','as','a','avons','avez','ont'],'tot'],['aller','to go',['vais','vas','va','allons','allez','vont'],'tot'],['faire','to do / make',['fais','fais','fait','faisons','faites','font'],'tot'],['dire','to say',['dis','dis','dit','disons','dites','disent'],'tot'],
+ ['pouvoir','can',['peux','peux','peut','pouvons','pouvez','peuvent'],'boot'],['vouloir','to want',['veux','veux','veut','voulons','voulez','veulent'],'boot'],['devoir','must / to owe',['dois','dois','doit','devons','devez','doivent'],'boot'],['recevoir','to receive',['reçois','reçois','reçoit','recevons','recevez','reçoivent'],'boot'],['boire','to drink',['bois','bois','boit','buvons','buvez','boivent'],'boot'],['prendre','to take',['prends','prends','prend','prenons','prenez','prennent'],'boot'],['venir','to come',['viens','viens','vient','venons','venez','viennent'],'boot'],['tenir','to hold',['tiens','tiens','tient','tenons','tenez','tiennent'],'boot'],['mourir','to die',['meurs','meurs','meurt','mourons','mourez','meurent'],'boot'],
+ ['voir','to see',['vois','vois','voit','voyons','voyez','voient'],'y'],['croire','to believe',['crois','crois','croit','croyons','croyez','croient'],'y'],['envoyer','to send',['envoie','envoies','envoie','envoyons','envoyez','envoient'],'y'],['nettoyer','to clean',['nettoie','nettoies','nettoie','nettoyons','nettoyez','nettoient'],'y'],
+ ['acheter','to buy',['achète','achètes','achète','achetons','achetez','achètent'],'sp'],['appeler','to call',['appelle','appelles','appelle','appelons','appelez','appellent'],'sp'],['préférer','to prefer',['préfère','préfères','préfère','préférons','préférez','préfèrent'],'sp'],['jeter','to throw',['jette','jettes','jette','jetons','jetez','jettent'],'sp'],
+ ['savoir','to know',['sais','sais','sait','savons','savez','savent'],'two'],['partir','to leave',['pars','pars','part','partons','partez','partent'],'two'],['dormir','to sleep',['dors','dors','dort','dormons','dormez','dorment'],'two'],['mettre','to put',['mets','mets','met','mettons','mettez','mettent'],'two'],['vivre','to live',['vis','vis','vit','vivons','vivez','vivent'],'two'],['suivre','to follow',['suis','suis','suit','suivons','suivez','suivent'],'two'],['écrire','to write',['écris','écris','écrit','écrivons','écrivez','écrivent'],'two'],['lire','to read',['lis','lis','lit','lisons','lisez','lisent'],'two'],['connaître','to know (a person / place)',['connais','connais','connaît','connaissons','connaissez','connaissent'],'two'],['conduire','to drive',['conduis','conduis','conduit','conduisons','conduisez','conduisent'],'two'],['craindre','to fear',['crains','crains','craint','craignons','craignez','craignent'],'two'],['éteindre','to switch off',['éteins','éteins','éteint','éteignons','éteignez','éteignent'],'two'],['plaire','to please',['plais','plais','plaît','plaisons','plaisez','plaisent'],'two'],
+ ['ouvrir','to open',['ouvre','ouvres','ouvre','ouvrons','ouvrez','ouvrent'],'ouv'],['offrir','to offer',['offre','offres','offre','offrons','offrez','offrent'],'ouv']
+];
+// [infinitive, English, participe passé, group, aux: a=avoir e=être r=reflexive i=impersonal]
+const IRR_PP=[
+ ['avoir','to have','eu','u','a'],['boire','to drink','bu','u','a'],['croire','to believe','cru','u','a'],['devoir','must / to owe','dû','u','a'],['lire','to read','lu','u','a'],['pouvoir','can','pu','u','a'],['savoir','to know','su','u','a'],['voir','to see','vu','u','a'],['vouloir','to want','voulu','u','a'],['venir','to come','venu','u','e'],['devenir','to become','devenu','u','e'],['tenir','to hold','tenu','u','a'],['recevoir','to receive','reçu','u','a'],['vivre','to live','vécu','u','a'],['courir','to run','couru','u','a'],['connaître','to know','connu','u','a'],['plaire','to please','plu','u','a'],['pleuvoir','to rain','plu','u','i'],['falloir','to be necessary','fallu','u','i'],['paraître','to seem','paru','u','a'],
+ ['prendre','to take','pris','is','a'],['apprendre','to learn','appris','is','a'],['comprendre','to understand','compris','is','a'],['mettre','to put','mis','is','a'],["s'asseoir",'to sit down','assis','is','r'],
+ ['dire','to say','dit','it','a'],['écrire','to write','écrit','it','a'],['faire','to do / make','fait','it','a'],['conduire','to drive','conduit','it','a'],['construire','to build','construit','it','a'],['traduire','to translate','traduit','it','a'],
+ ['suivre','to follow','suivi','i','a'],['rire','to laugh','ri','i','a'],['sourire','to smile','souri','i','a'],
+ ['ouvrir','to open','ouvert','ert','a'],['offrir','to offer','offert','ert','a'],['couvrir','to cover','couvert','ert','a'],['découvrir','to discover','découvert','ert','a'],['souffrir','to suffer','souffert','ert','a'],
+ ['peindre','to paint','peint','eint','a'],['craindre','to fear','craint','eint','a'],['éteindre','to switch off','éteint','eint','a'],['joindre','to join / reach','joint','eint','a'],
+ ['être','to be','été','uniq','a'],['naître','to be born','né','uniq','e'],['mourir','to die','mort','uniq','e']
+];
+// [infinitive, English, imparfait stem]
+const IRR_IMPF=[['être','to be','ét'],['faire','to do / make','fais'],['boire','to drink','buv'],['prendre','to take','pren'],['dire','to say','dis'],['voir','to see','voy'],['croire','to believe','croy'],['écrire','to write','écriv'],['connaître','to know','connaiss']];
+// [infinitive, English, stem je/tu/il/ils, stem nous/vous, group, options]
+const IRR_SUBJ=[
+ ['être','to be','soi','soy','own',{full:['sois','sois','soit','soyons','soyez','soient']}],['avoir','to have','ai','ay','own',{full:['aie','aies','ait','ayons','ayez','aient']}],
+ ['aller','to go','aill','all','own'],['faire','to do / make','fass','fass','own'],['pouvoir','can','puiss','puiss','own'],['savoir','to know','sach','sach','own'],['vouloir','to want','veuill','voul','own'],['falloir','to be necessary','faill','faill','own',{imp:1}],
+ ['venir','to come','vienn','ven','two'],['tenir','to hold','tienn','ten','two'],['prendre','to take','prenn','pren','two'],['boire','to drink','boiv','buv','two'],['devoir','must / to owe','doiv','dev','two'],['recevoir','to receive','reçoiv','recev','two'],['voir','to see','voi','voy','two'],['croire','to believe','croi','croy','two'],['envoyer','to send','envoi','envoy','two'],['mourir','to die','meur','mour','two']
+];
+const IRR_GROUPS={
+ futur:{short:['The three short ones','être → ser- · faire → fer- · aller → ir-. Pure memory, and the ones you use most.'],aur:['-aur-','avoir → aur- · savoir → saur-. They rhyme: j’aurai, je saurai.'],rr:['Double r','pouvoir → pourr- · voir → verr- · envoyer → enverr- · courir → courr- · mourir → mourr-. Hold the rr a fraction longer: je pou-rrai.'],dr:['A d slips in: -dr-','vouloir → voudr- · venir / tenir → viendr- / tiendr- · valoir / falloir → vaudr- / faudr-.'],oir:['-oir → -r','devoir → devr- · recevoir → recevr- · pleuvoir → pleuvr-. Drop -oir, keep the r.'],sp:['-er verbs with a spelling change','The stem is the je présent + r: j’achète → achèter-, j’appelle → appeller-, je nettoie → nettoier-. -ayer verbs go either way (essaierai / essayerai).']},
+ present:{tot:['Fully irregular','Learn these as a block. Watch vous: vous êtes, vous faites, vous dites are the only vous forms not in -ez.'],boot:['Boot verbs: three stems','je/tu/il share a short stem, nous/vous keep the infinitive stem, ils takes a third: peu- · pouv- · peuv-, prend- · pren- · prenn-.'],y:['i → y in nous / vous','The y appears only where the ending is sounded: nous voyons, vous croyez, but ils voient, ils envoient.'],sp:['-er spelling boots','Grave accent or double consonant wherever the ending is silent (je, tu, il, ils): j’achète / nous achetons, j’appelle / nous appelons.'],two:['Short singular, long plural','The singular drops a consonant that comes back in the plural: je pars / nous partons, j’écris / nous écrivons, je connais / nous connaissons, je crains / nous craignons.'],ouv:['-ir verbs that act like -er','ouvrir, offrir, couvrir, souffrir take -e, -es, -e: j’ouvre, tu offres.']},
+ passe:{u:['-u','The biggest family, mostly -oir and -re verbs: bu, cru, dû, lu, pu, su, vu, voulu, reçu, vécu, connu. dû keeps its circumflex.'],is:['-is','The prendre and mettre families: pris, appris, compris, mis, plus assis.'],it:['-it','dire, écrire, faire and the -uire verbs: dit, écrit, fait, conduit, construit, traduit. The t is heard in the feminine: la lettre écrite.'],i:['-i','suivi, ri, souri, like regular -ir verbs.'],ert:['-ert','The ouvrir family: ouvert, offert, couvert, découvert, souffert.'],eint:['-eint / -aint / -oint','The -indre verbs: peint, éteint, craint, joint.'],uniq:['One of a kind','être → été · naître → né · mourir → mort.'],imp:['Imparfait','Every imparfait stem is nous minus -ons. Only être breaks the rule: ét-. The rest below look irregular but just follow nous.']},
+ subj:{own:['Their own stems','Seven verbs ignore the ils rule: être, avoir, aller, faire, pouvoir, savoir, vouloir (plus il faille). faire, pouvoir and savoir keep one stem throughout; aller and vouloir return to the normal stem for nous / vous.'],two:['Two stems: from ils and from nous','Regular rule, irregular result: je/tu/il/ils from ils (ils viennent → que je vienne), nous/vous from nous (nous venons → que nous venions).']}
+};
+
+function irrBank(){
+  if(irrBank._c)return irrBank._c;
+  const B=[];
+  IRR_FUT.forEach(([inf,en,stem,g,o])=>B.push({fam:'futur',id:'f_'+inf,inf,en,g,stem,alt:(o&&o.alt)||[],imp:!!(o&&o.imp)}));
+  IRR_PRES.forEach(([inf,en,forms,g])=>B.push({fam:'present',id:'p_'+inf,inf,en,g,forms}));
+  IRR_PP.forEach(([inf,en,pp,g,aux])=>B.push({fam:'passe',id:'pp_'+inf,inf,en,g,pp,aux}));
+  IRR_IMPF.forEach(([inf,en,stem])=>B.push({fam:'passe',id:'imp_'+inf,inf,en,g:'imp',stem}));
+  IRR_SUBJ.forEach(([inf,en,s1,s2,g,o])=>B.push({fam:'subj',id:'s_'+inf,inf,en,g,s1,s2,full:o&&o.full,imp:!!(o&&o.imp)}));
+  return irrBank._c=B;
+}
+function irrEntry(id){return irrBank().find(e=>e.id===id);}
+function irrForm(e,tense,p){
+  if(e.fam==='futur')return e.stem+IRR_END[tense==='cond'?'cond':'futur'][p];
+  if(e.fam==='present')return e.forms[p];
+  if(e.g==='imp')return e.stem+IRR_END.imp[p];
+  if(e.fam==='subj')return e.full?e.full[p]:(p===3||p===4?e.s2:e.s1)+IRR_END.subj[p];
+  return e.pp;
+}
+function irrStemOf(e,tense,p){ // where the stem ends inside the form, for colouring
+  if(e.fam==='futur'||e.g==='imp')return e.stem;
+  if(e.fam==='subj'&&!e.full)return p===3||p===4?e.s2:e.s1;
+  if(e.fam==='present')return rtSplit(e.forms[p],'present',p).stem;
+  return null;
+}
+function irrDeaccent(s){return String(s||'').normalize('NFD').replace(/[̀-ͯ]/g,'');}
+function irrN(s){return rtNorm(s).replace(/-+$/,'');}
+function irrRoot(inf){return inf.replace(/^s'/,'').replace(/(oir|re|ir|er)$/,'');}
+function irrPron(tense,p,imp){
+  const pr=imp?'il':IRR_PR[p];
+  return tense==='subj'?(/^[aeiou]/.test(pr)?"qu'":'que ')+pr:pr;
+}
+function irrFull(q){ // full answer with correctly elided pronoun
+  const e=irrEntry(q.id);
+  if(q.tense==='pp')return irrPPLead(e)+' '+q.answer;
+  let pr=irrPron(q.tense,q.p,e.imp);
+  if(/(^|\s)je$/.test(pr)&&/^[aeiouyhâàéèêîïôûœ]/i.test(q.answer))return pr.replace(/je$/,"j'")+q.answer;
+  return pr+' '+q.answer;
+}
+function irrPPLead(e){return e.aux==='e'?'il est':e.aux==='r'?"il s'est":e.aux==='i'?'il a':"j'ai";}
+
+// Plausible wrong answers for multiple choice
+function irrDistract(q){
+  const e=irrEntry(q.id),out=[];
+  if(q.tense==='pp'){const r=irrRoot(e.inf);out.push(r+'u',r+'i',r+'é',r+'is',r+'it');}
+  else if(e.fam==='futur'){
+    const end=IRR_END[q.tense==='cond'?'cond':'futur'][q.p];
+    out.push((e.inf.endsWith('re')?e.inf.slice(0,-1):e.inf)+end,e.stem.replace('rr','r')+end,irrRoot(e.inf)+'r'+end,e.stem.replace(/dr$/,'r')+end,e.stem.replace(/[èl]/,m=>m==='è'?'e':'l')+end);
+  }else if(e.fam==='present'){
+    const F=e.forms,nous=F[3].replace(/ons$/,''),sing=F[0].replace(/(s|x|e)$/,'');
+    if(q.p<3)out.push(nous+['s','s','t'][q.p],F[5].replace(/ent$/,'')+['s','s','t'][q.p]);
+    else if(q.p<5)out.push(sing+['ons','ez'][q.p-3],F[5].replace(/ent$/,'')+['ons','ez'][q.p-3],F[q.p-3]);
+    else out.push(nous+'ent',sing+'ent',F[2]+'ent');
+  }else if(e.g==='imp'){
+    const end=IRR_END.imp[q.p];out.push(irrRoot(e.inf)+end,irrRoot(e.inf).replace(/[eê]$/,'')+end);
+  }else if(e.fam==='subj'){
+    const end=IRR_END.subj[q.p],pres=IRR_PRES.find(x=>x[0]===e.inf);
+    if(pres){out.push(pres[2][q.p]);if(pres[2][5].endsWith('ent'))out.push(pres[2][5].slice(0,-3)+end);}
+    out.push(irrRoot(e.inf)+end);
+    if(!e.full)out.push((q.p===3||q.p===4?e.s1:e.s2)+end);
+    if(e.full)out.push(e.s1+'e'+(q.p===1?'s':''),e.s2+end);
+  }
+  const seen=new Set([irrN(q.answer),...q.alts.map(irrN)]),res=[];
+  out.forEach(x=>{const n=irrN(x);if(x&&n.length>1&&!seen.has(n)){seen.add(n);res.push(x);}});
+  return res.slice(0,3);
+}
+
+// Build one question from an entry. mode: 'practice' | 'quiz'
+function irrMakeQ(e,mode){
+  const r=Math.random();let tense,kind='form',p=Math.floor(Math.random()*6);
+  if(e.fam==='futur'){tense=Math.random()<0.6?'futur':'cond';if(r<0.3)kind='stem';}
+  else if(e.fam==='present')tense='present';
+  else if(e.fam==='passe'){if(e.g==='imp'){tense='imp';if(r<0.3)kind='stem';}else{tense='pp';kind='pp';}}
+  else{tense='subj';if(r<0.25&&!e.full)kind='stem';}
+  if(e.imp)p=2;
+  if(kind==='stem')p=0;
+  let answer=kind==='stem'?(e.fam==='subj'?e.s1:e.stem):irrForm(e,tense,p);
+  const alts=[];
+  if(e.fam==='futur')e.alt.forEach(s=>alts.push(kind==='stem'?s:s+IRR_END[tense==='cond'?'cond':'futur'][p]));
+  if(/[îû]/.test(answer)&&e.fam==='present')alts.push(answer.replace('î','i')); // 1990 spelling reform: connait, plait
+  const q={id:e.id,fam:e.fam,kind,tense,p,answer,alts};
+  if(mode==='quiz'&&kind!=='stem'&&Math.random()<0.35){const d=irrDistract(q);if(d.length>=2)q.opts=rtShuffle([answer,...d]);}
+  return q;
+}
+function irrStats(){if(!state._rtIrr)state._rtIrr={};return state._rtIrr;}
+function irrPool(){const f=rtState.irrFam||'all';return irrBank().filter(e=>f==='all'||e.fam===f);}
+function irrBuild(mode){
+  const pool=irrPool(),st=irrStats(),n=mode==='quiz'?20:12;
+  if(mode==='quiz'){
+    // balance across families when "all", otherwise random without repeats where possible
+    const fams=[...new Set(pool.map(e=>e.fam))],bags={},picks=[];let order=[];
+    while(picks.length<n){
+      if(!order.length)order=rtShuffle([...fams]);
+      const f=order.pop();if(!bags[f]||!bags[f].length)bags[f]=rtShuffle(pool.filter(e=>e.fam===f));
+      picks.push(bags[f].pop());
+    }
+    return picks.map(e=>irrMakeQ(e,'quiz'));
+  }
+  // practice: lean toward weak and unseen items
+  const w=pool.map(e=>{const s=st[e.id];return s&&s.n?0.4+(1-s.c/s.n)*3:1.6;});
+  const out=[],used=new Set();
+  while(out.length<Math.min(n,pool.length)){
+    let x=Math.random()*w.reduce((a,b,i)=>a+(used.has(i)?0:b),0),i=0;
+    for(;i<pool.length;i++){if(used.has(i))continue;if(x<=w[i])break;x-=w[i];}
+    if(i>=pool.length)i=pool.findIndex((_,k)=>!used.has(k));
+    used.add(i);out.push(irrMakeQ(pool[i],'practice'));
+  }
+  return out;
+}
+function irrStart(mode){
+  rtState.mode=mode==='quiz'?'irrquiz':'irr';
+  rtState.idx=0;rtState.answered=false;rtState.correct=0;rtState.wrong=0;rtState.missed=[];rtState.irrHint=false;rtState.irrBy={};rtState.irrSaved=false;
+  rtState.queue=irrBuild(mode);renderContent();rtFocus();
+}
+function irrSetFam(f){rtState.irrFam=f;rtState.queue=[];renderContent();}
+
+// ── reference tables
+function irrRefHTML(fam){
+  const fams=fam==='all'?IRR_FAMS.map(f=>f.id):[fam];
+  const B=s=>`<span style="color:var(--blue);font-weight:600">${rtEsc(s)}-</span>`;
+  return fams.map(fid=>{
+    const F=IRR_FAMS.find(f=>f.id===fid),groups=IRR_GROUPS[fid];
+    const blocks=Object.keys(groups).map(g=>{
+      const items=irrBank().filter(e=>e.fam===fid&&e.g===g).map(e=>{
+        let v;
+        if(fid==='futur')v=`${B(e.stem)} <span style="color:var(--text3)">${rtEsc(e.imp?'il '+e.stem+'a':(/^[aeiouyh]/.test(e.stem)?"j'":'je ')+e.stem+'ai')}</span>`;
+        else if(fid==='present')v=`<span style="color:var(--text2)">${rtEsc(e.forms[0])} · ${rtEsc(e.forms[3])} · ${rtEsc(e.forms[5])}</span>`;
+        else if(e.g==='imp')v=`${B(e.stem)} <span style="color:var(--text3)">${rtEsc(irrForm(e,'imp',3))}</span>`;
+        else if(fid==='passe')v=`<span style="color:var(--blue);font-weight:600">${rtEsc(e.pp)}</span>${e.aux==='e'?' <span style="font-size:10px;color:var(--amber)">être</span>':''}`;
+        else v=e.full?`<span style="color:var(--text2)">que je ${rtEsc(e.full[0])} · que nous ${rtEsc(e.full[3])}</span>`:`${B(e.s1)}${e.s1!==e.s2?' / '+B(e.s2):''} <span style="color:var(--text3)">${rtEsc(e.imp?"qu'il "+irrForm(e,'subj',2):irrFull({id:e.id,tense:'subj',p:0,answer:irrForm(e,'subj',0)}))}</span>`;
+        return `<div style="display:flex;gap:8px;font-size:12px;padding:3px 0;flex-wrap:wrap"><span style="min-width:84px;font-style:italic;color:var(--text)">${rtEsc(e.inf)}</span><span>${v}</span></div>`;
+      }).join('');
+      return `<div style="padding:8px 0;border-bottom:1px solid var(--border)"><div style="font-size:13px;font-weight:600;color:var(--text)">${groups[g][0]}</div><div style="font-size:11px;color:var(--amber);margin:2px 0 4px">${groups[g][1]}</div>${items}</div>`;
+    }).join('');
+    return `<div class="day-panel" style="padding:12px 16px;margin-bottom:10px"><div style="font-size:10px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--text3)">${F.icon} ${F.label}</div>${blocks}</div>`;
+  }).join('');
+}
+
+// ── setup / practice / quiz screens
+function irrBody(quiz){
+  if(!rtState.queue.length){
+    const f=rtState.irrFam||'all';
+    const pills=[{id:'all',short:'Tout'},...IRR_FAMS].map(t=>`<button class="tense-pill ${f===t.id?'active':''}" onclick="irrSetFam('${t.id}')">${t.short}</button>`).join('');
+    const hist=state._rtIrrQuiz||[];const last=hist[hist.length-1];
+    return `<div class="day-panel" style="padding:1.25rem;margin-bottom:12px">
+      <div style="font-size:10px;color:var(--text3);text-transform:uppercase;letter-spacing:.06em;margin-bottom:8px">Which stems</div>
+      <div style="display:flex;flex-wrap:wrap;gap:5px;margin-bottom:1rem">${pills}</div>
+      <div style="font-size:12px;color:var(--text2);margin-bottom:1rem">${quiz?'20 questions, mixed: type the form, type the stem, or pick the right one. No hints.':'12 items, weighted toward the ones you miss. Hints on; anything you miss comes back at the end of the round.'} The tense is always named.</div>
+      <div class="btn-row"><button class="btn ${quiz?'':'btn-primary'}" onclick="irrStart('practice')">Pratique →</button><button class="btn ${quiz?'btn-primary':''}" onclick="irrStart('quiz')">📝 Quiz (20)</button></div>
+      ${last?`<div style="font-size:11px;color:var(--text3);margin-top:10px">Last quiz: ${last.pct}% (${rtEsc(last.fam)}) · best ${Math.max(...hist.map(h=>h.pct))}%</div>`:''}</div>
+      <div style="font-size:10px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--text3);margin:4px 0 8px">Reference</div>
+      ${irrRefHTML(f)}`;
+  }
+  if(rtState.idx>=rtState.queue.length)return irrResults(quiz);
+  const q=rtState.queue[rtState.idx],e=irrEntry(q.id),F=IRR_FAMS.find(f=>f.id===q.fam),grp=IRR_GROUPS[e.fam][e.g];
+  const stemLabel=q.fam==='futur'?'Futur / conditionnel stem':q.fam==='subj'?'Subjonctif stem (je / tu / il / ils)':'Imparfait stem';
+  const chip=q.kind==='stem'?stemLabel:q.tense==='pp'?'Passé composé · participe passé':IRR_TLABEL[q.tense];
+  let prompt;
+  if(q.kind==='stem')prompt=`<div style="font-size:24px;font-family:'Playfair Display',serif;font-style:italic">${rtEsc(e.inf)}</div><div style="font-size:13px;color:var(--text2);margin:2px 0 14px">${rtEsc(e.en)} · type just the stem</div>`;
+  else{
+    const lead=q.tense==='pp'?`Hier, ${irrPPLead(e)}`:`${IRR_FRAME[q.tense]} ${irrPron(q.tense,q.p,e.imp)}`;
+    prompt=`<div style="font-size:20px;font-family:'Playfair Display',serif;line-height:1.5;margin-bottom:4px">${rtEsc(lead)} <span style="display:inline-block;min-width:80px;border-bottom:2px solid var(--purple)">&nbsp;</span> <span style="font-style:italic;color:var(--text2)">(${rtEsc(e.inf)})</span></div><div style="font-size:12px;color:var(--text3);margin-bottom:14px">${rtEsc(e.en)}</div>`;
+  }
+  let input;
+  if(q.opts){
+    input=`<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px">${q.opts.map((o,i)=>{
+      let st='border:1px solid var(--border);';
+      if(rtState.answered){if(irrN(o)===irrN(q.answer))st='border:1px solid var(--green);color:var(--green);';else if(o===rtState.lastAns)st='border:1px solid var(--coral);color:var(--coral);text-decoration:line-through;';}
+      return `<button class="btn" ${rtState.answered?'disabled':''} onclick="irrPick(${i})" style="font-size:16px;font-family:'Playfair Display',serif;font-style:italic;padding:10px;${st}">${rtEsc(o)}</button>`;}).join('')}</div>
+      ${rtState.answered?`<div class="btn-row" style="margin-top:10px"><button class="btn btn-primary" id="irrNext" onclick="irrNext()">Next →</button></div>`:''}`;
+  }else input=rtInputRow('irrSubmit()',q.kind==='stem'?'e.g. pourr':'Type the verb form');
+  let fb='';
+  if(rtState.answered){
+    const stem=q.kind==='stem'?null:irrStemOf(e,q.tense,q.p),full=q.kind==='stem'?null:irrFull(q);
+    let shown;
+    if(q.kind==='stem'){
+      const fx=(t,p)=>irrFull({id:e.id,tense:t,p,answer:irrForm(e,t,p)}),pi=e.imp?2:0;
+      const ex=e.fam==='futur'?`${fx('futur',pi)} · ${fx('cond',pi)}`:e.fam==='subj'?`${fx('subj',pi)}${e.imp?'':' · '+fx('subj',3)}`:`${fx('imp',0)} · ${fx('imp',3)}`;
+      shown=`<span style="color:var(--blue)">${rtEsc(q.answer)}-</span> <span style="font-size:14px;color:var(--text2);font-style:normal;font-family:Inter,sans-serif">${rtEsc(ex)}</span>`;
+    }else if(stem&&q.answer.startsWith(stem)){
+      const pre=full.slice(0,full.length-q.answer.length);
+      shown=`${rtEsc(pre)}<span style="color:var(--blue)">${rtEsc(stem)}</span><span style="color:var(--coral);font-weight:700">${rtEsc(q.answer.slice(stem.length))}</span>`;
+    }else shown=`${rtEsc(full.slice(0,full.length-q.answer.length))}<span style="color:var(--blue)">${rtEsc(q.answer)}</span>`;
+    const note=rtState.irrAccent?'<div style="font-size:12px;color:var(--amber);margin-bottom:4px">Only the accent is off — it still counts as a miss, the accent is part of the form.</div>':'';
+    fb=`<div style="margin-top:1rem;padding:10px 14px;background:var(--surface2);border-radius:var(--radius-sm);border-left:3px solid ${rtState.lastOk?'var(--green)':'var(--coral)'}">
+      ${rtState.lastOk?'<div style="font-size:13px;color:var(--green);margin-bottom:4px">✓ Correct</div>':(q.opts?'':`<div style="font-size:13px;color:var(--coral);text-decoration:line-through;margin-bottom:4px">${rtEsc(rtState.lastAns)}</div>`)}${note}
+      <div style="font-size:22px;font-family:'Playfair Display',serif;font-style:italic;margin-bottom:6px">${shown}</div>
+      <div style="font-size:12px;color:var(--text2)"><b>${grp[0]}</b> — ${grp[1]}</div>
+      ${!q.opts?'<div style="font-size:11px;color:var(--text3);margin-top:8px">Press Enter for the next one</div>':''}</div>`;
+  }
+  const hint=!quiz&&!rtState.answered?(rtState.irrHint?`<div style="margin-top:10px;font-size:12px;color:var(--amber)">💡 <b>${grp[0]}</b> — ${grp[1]}</div>`:`<button class="btn" style="font-size:12px;margin-top:10px" onclick="rtState.irrHint=true;renderContent();rtFocus()">💡 Hint</button>`):'';
+  return `${rtProgress()}<div class="question-card">
+    <div style="display:flex;justify-content:space-between;gap:8px;margin-bottom:10px;flex-wrap:wrap"><span style="font-size:11px;font-weight:600;letter-spacing:.06em;color:var(--blue);text-transform:uppercase">${chip}</span><span style="font-size:11px;color:var(--text3)">${F.icon} ${F.short}${q.retry?' · again':''}</span></div>
+    ${prompt}${input}${hint}${fb}</div>`;
+}
+function irrCheck(raw){
+  const q=rtState.queue[rtState.idx],e=irrEntry(q.id);
+  const good=[q.answer,...q.alts].map(irrN),n=irrN(raw);
+  const ok=good.includes(n);
+  rtState.irrAccent=!ok&&good.some(g=>irrDeaccent(g)===irrDeaccent(n));
+  const label=`${e.inf} · ${q.kind==='stem'?'stem':q.tense==='pp'?'participe passé':IRR_TLABEL[q.tense]+' · '+(e.imp?'il':IRR_PR[q.p])}`;
+  rtMark(ok,raw,{label,correct:q.kind==='stem'?q.answer+'-':irrFull(q)});
+  if(q.retry){if(ok)rtState.correct--;else{rtState.wrong--;rtState.missed.pop();}} // second chances don't change the score
+  const s=irrStats();if(!q.retry){if(!s[e.id])s[e.id]={c:0,n:0};s[e.id].n++;if(ok)s[e.id].c++;rtBump('irr_'+q.fam,ok);}
+  const by=rtState.irrBy||(rtState.irrBy={});if(!by[q.fam])by[q.fam]={c:0,n:0};if(!q.retry){by[q.fam].n++;if(ok)by[q.fam].c++;}
+  if(!ok&&rtState.mode==='irr'&&!q.retry)rtState.queue.push({...q,retry:true,opts:null});
+  rtSave();renderContent();
+  setTimeout(()=>{const b=document.getElementById('irrNext')||document.getElementById('rtInput');if(b)b.focus();},60);
+}
+function irrSubmit(){
+  if(rtState.answered){irrNext();return;}
+  const raw=(document.getElementById('rtInput').value||'').trim();if(!raw)return;
+  irrCheck(raw);
+}
+function irrPick(i){if(rtState.answered)return;irrCheck(rtState.queue[rtState.idx].opts[i]);}
+function irrNext(){rtState.answered=false;rtState.irrHint=false;rtState.irrAccent=false;rtState.idx++;renderContent();rtFocus();}
+function irrResults(quiz){
+  const total=rtState.correct+rtState.wrong;
+  if(quiz&&!rtState.irrSaved&&total){
+    rtState.irrSaved=true;if(!state._rtIrrQuiz)state._rtIrrQuiz=[];
+    const f=rtState.irrFam||'all';
+    state._rtIrrQuiz.push({d:dateKey(new Date()),pct:Math.round(rtState.correct/total*100),fam:f==='all'?'Tout':IRR_FAMS.find(x=>x.id===f).short});
+    state._rtIrrQuiz=state._rtIrrQuiz.slice(-20);rtSave();
+  }
+  const by=Object.keys(rtState.irrBy);
+  const breakdown=quiz&&by.length>1?`<div style="display:flex;gap:6px;flex-wrap:wrap;justify-content:center;margin:.5rem 0">${by.map(k=>{const b=rtState.irrBy[k],pct=Math.round(b.c/b.n*100);return `<div style="background:var(--surface2);border-radius:var(--radius-sm);padding:6px 10px;min-width:84px"><div style="font-size:10px;color:var(--text3)">${IRR_FAMS.find(f=>f.id===k).short}</div><div style="font-size:16px;font-weight:600;color:${pct>=85?'var(--green)':pct>=65?'var(--amber)':'var(--coral)'}">${b.c}/${b.n}</div></div>`;}).join('')}</div>`:'';
+  let html=rtResults(`irrStart('${quiz?'quiz':'practice'}')`,quiz?'New quiz →':'Another round →');
+  if(breakdown)html=html.replace('<div class="btn-row"',breakdown+'<div class="btn-row"');
+  return html.replace(`<button class="btn" onclick="rtGo('hub')">Hub</button>`,`<button class="btn" onclick="rtState.queue=[];renderContent()">Tables</button><button class="btn" onclick="rtGo('hub')">Hub</button>`);
 }
 
 // ── shared bits
