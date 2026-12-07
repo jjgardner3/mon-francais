@@ -6025,32 +6025,33 @@ function irrVerbs(){
   return irrVerbs._c=Object.values(m).sort((a,b)=>rank(a.inf)-rank(b.inf)||a.inf.localeCompare(b.inf,'fr'));
 }
 function irrRefCard(v){
-  const B=s=>`<span style="color:var(--blue);font-weight:600">${rtEsc(s)}</span>`;
-  const G=s=>`<span style="color:var(--text3)">${rtEsc(s)}</span>`;
+  const H=s=>`<span style="color:var(--blue);font-weight:600">${rtEsc(s)}</span>`;
   const el=(pr,f)=>(pr==='je'&&/^[aeiouyhâàéèêîïôûœ]/i.test(f)?"j'":pr+' ');
-  const col=(pr,form,stem)=>`${rtEsc(el(pr,form))}${stem&&form.startsWith(stem)?B(stem)+rtEsc(form.slice(stem.length)):rtEsc(form)}`;
+  const root=irrRoot(v.inf),futReg=v.inf.endsWith('re')?v.inf.slice(0,-1):v.inf.replace(/^s'/,'');
+  // a stem is highlighted when it is not simply the infinitive's stem
+  const stems=(list,reg)=>[...new Set(list.filter(Boolean))].map(s=>s===reg?`<span style="color:var(--text2)">${rtEsc(s)}-</span>`:H(s+'-')).join(' · ');
   const rows=[];
-  // Présent
-  if(v.present){const F=v.present.forms;rows.push(['Présent',`${rtEsc(el('je',F[0])+F[0])} · nous ${rtEsc(F[3])} · ils ${rtEsc(F[5])}`]);}
-  // Futur
-  if(v.futur){const e=v.futur;rows.push(['Futur',e.imp?`il ${B(e.stem)}a`:col('je',e.stem+'ai',e.stem)]);}
-  else if(v.present){const st=v.inf.endsWith('re')?v.inf.slice(0,-1):v.inf;rows.push(['Futur',G(el('je',st)+st+'ai')+' '+G('· regular')]);}
-  // Passé composé (+ the imparfait exception)
-  const pp=v.passe?[v.passe.pp,v.passe.aux]:v.ppx?v.ppx:null;
+  const P=v.present&&v.present.forms;
+  const TOT=['être','avoir','aller','faire'];
+  if(P){
+    const je=rtSplit(P[0],'present',0).stem,nous=P[3].endsWith('ons')?P[3].slice(0,-3):null,ils=P[5].endsWith('ent')?P[5].slice(0,-3):null;
+    rows.push(['Présent',TOT.includes(v.inf)?`<span style="color:var(--amber);font-size:12px">by heart</span>`:stems([je,nous,ils],root),`${el('je',P[0])}${P[0]} · nous ${P[3]} · ils ${P[5]}`]);
+  }
+  const impStem=v.impf?v.impf.stem:(P&&P[3].endsWith('ons')&&v.inf!=='être'?P[3].slice(0,-3):null);
+  if(impStem)rows.push(['Imparfait',stems([impStem],root),`${el('je',impStem+'ais')}${impStem}ais`+(v.inf==='être'?' · the only irregular one':'')]);
+  if(v.futur){const e=v.futur;rows.push(['Futur / Cond.',stems([e.stem],futReg),e.imp?`il ${e.stem}a · il ${e.stem}ait`:`${el('je',e.stem)}${e.stem}ai · ${el('je',e.stem)}${e.stem}ais`]);}
+  else if(P)rows.push(['Futur / Cond.',stems([futReg],futReg),`${el('je',futReg)}${futReg}ai · ${el('je',futReg)}${futReg}ais`]);
+  const pp=v.passe?[v.passe.pp,v.passe.aux]:v.ppx;
   if(pp){const lead=pp[1]==='e'?'il est':pp[1]==='r'?"il s'est":pp[1]==='i'?'il a':"j'ai";
-    let s=v.passe?`${rtEsc(lead)} ${B(pp[0])}`:G(`${lead} ${pp[0]} · regular`);
-    if(v.impf&&v.inf==='être')s+=` &nbsp;·&nbsp; imparfait: j'${B('ét')}ais <span style="font-size:10px;color:var(--amber)">the only irregular imparfait</span>`;
-    rows.push(['Passé comp.',s]);}
-  // Subjonctif
+    rows.push(['Passé comp.',v.passe?H(pp[0]):`<span style="color:var(--text2)">${rtEsc(pp[0])}</span>`,`${lead} ${pp[0]}`]);}
   if(v.subj){const e=v.subj;
-    if(e.full)rows.push(['Subjonctif',`que ${rtEsc(el('je',e.full[0]))}${B(e.full[0])} · que nous ${B(e.full[3])}`]);
-    else if(e.imp)rows.push(['Subjonctif',`qu'il ${col('',irrForm(e,'subj',2),e.s1).trim()}`]);
-    else rows.push(['Subjonctif',`que ${col('je',irrForm(e,'subj',0),e.s1)} · que ${col('nous',irrForm(e,'subj',3),e.s2)}`]);
-  }else if(v.present&&v.present.forms[5].endsWith('ent')){const F=v.present.forms,a=F[5].slice(0,-3),b=F[3].replace(/ons$/,'');
-    rows.push(['Subjonctif',G(`que ${el('je',a+'e')}${a}e · que nous ${b}ions · regular`)]);}
+    if(e.full)rows.push(['Subjonctif',`<span style="color:var(--amber);font-size:12px">by heart</span>`,`que ${el('je',e.full[0])}${e.full[0]} · que nous ${e.full[3]}`]);
+    else rows.push(['Subjonctif',stems([e.s1,e.s2],root),e.imp?`qu'il ${irrForm(e,'subj',2)}`:`que ${el('je',e.s1+'e')}${e.s1}e · que nous ${e.s2}ions`]);
+  }else if(P&&P[5].endsWith('ent')){const a=P[5].slice(0,-3),b=P[3].replace(/ons$/,'');
+    rows.push(['Subjonctif',stems([a,b],root),`que ${el('je',a+'e')}${a}e · que nous ${b}ions`]);}
   return `<div style="background:var(--surface2);border-radius:var(--radius-sm);padding:10px 12px">
     <div style="display:flex;align-items:baseline;gap:8px;margin-bottom:6px"><span style="font-family:'Playfair Display',serif;font-style:italic;font-size:18px;color:var(--text)">${rtEsc(v.inf)}</span><span style="font-size:11px;color:var(--text3)">${rtEsc(v.en)}</span></div>
-    ${rows.map(r=>`<div style="display:grid;grid-template-columns:78px 1fr;gap:8px;font-size:13px;padding:2px 0"><span style="font-size:10px;color:var(--text3);text-transform:uppercase;letter-spacing:.04em;padding-top:3px">${r[0]}</span><span style="color:var(--text)">${r[1]}</span></div>`).join('')}
+    ${rows.map(r=>`<div style="display:grid;grid-template-columns:82px minmax(84px,auto) 1fr;gap:4px 10px;align-items:baseline;padding:3px 0;border-top:1px solid var(--border)"><span style="font-size:10px;color:var(--text3);text-transform:uppercase;letter-spacing:.04em">${r[0]}</span><span style="font-size:15px">${r[1]}</span><span style="font-size:12px;color:var(--text3);font-style:italic">${rtEsc(r[2])}</span></div>`).join('')}
   </div>`;
 }
 function irrRefHTML(){
@@ -6063,8 +6064,8 @@ function irrRefHTML(){
       <div style="font-size:10px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--text3)">📖 Look up a verb</div>
       <input id="irrSearch" value="${rtEsc(rtState.irrQ||'')}" placeholder="voir, to see…" autocomplete="off" autocapitalize="off" spellcheck="false" oninput="irrSearch(this.value)"
         style="margin-left:auto;width:180px;background:var(--surface2);border:1px solid var(--border);border-radius:var(--radius-sm);color:var(--text);font-size:13px;padding:6px 10px;outline:none;font-family:Inter,sans-serif"></div>
-    <div style="font-size:11px;color:var(--text3);margin-bottom:10px"><span style="color:var(--blue);font-weight:600">Highlighted</span> = the irregular stem to memorise. <span style="color:var(--text3)">Grey</span> = follows the normal rule.</div>
-    <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:8px">${list.map(irrRefCard).join('')||'<div style="font-size:12px;color:var(--text3)">No verb matches.</div>'}</div>
+    <div style="font-size:11px;color:var(--text3);margin-bottom:10px">Each tense shows its <b>stem</b>, then an example. <span style="color:var(--blue);font-weight:600">Highlighted</span> = the stem changes from the infinitive; <span style="color:var(--text2)">plain</span> = it doesn't.</div>
+    <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(340px,1fr));gap:8px">${list.map(irrRefCard).join('')||'<div style="font-size:12px;color:var(--text3)">No verb matches.</div>'}</div>
     ${cut?`<button class="btn" style="margin-top:10px;font-size:12px" onclick="rtState.irrRefAll=true;renderContent()">Show all ${total} verbs</button>`:(!q&&rtState.irrRefAll?`<button class="btn" style="margin-top:10px;font-size:12px" onclick="rtState.irrRefAll=false;renderContent()">Show the 12 most common</button>`:'')}
   </div>`;
 }
