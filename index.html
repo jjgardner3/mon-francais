@@ -6025,6 +6025,7 @@ function irrVerbs(){
   return irrVerbs._c=Object.values(m).sort((a,b)=>rank(a.inf)-rank(b.inf)||a.inf.localeCompare(b.inf,'fr'));
 }
 function irrRefCard(v){
+  const vi=irrVerbs().indexOf(v);
   const H=s=>`<span style="color:var(--blue);font-weight:600">${rtEsc(s)}</span>`;
   const el=(pr,f)=>(pr==='je'&&/^[aeiouyhâàéèêîïôûœ]/i.test(f)?"j'":pr+' ');
   const root=irrRoot(v.inf),futReg=v.inf.endsWith('re')?v.inf.slice(0,-1):v.inf.replace(/^s'/,'');
@@ -6035,25 +6036,75 @@ function irrRefCard(v){
   const TOT=['être','avoir','aller','faire'];
   if(P){
     const je=rtSplit(P[0],'present',0).stem,nous=P[3].endsWith('ons')?P[3].slice(0,-3):null,ils=P[5].endsWith('ent')?P[5].slice(0,-3):null;
-    rows.push(['Présent',TOT.includes(v.inf)?`<span style="color:var(--amber);font-size:12px">by heart</span>`:stems([je,nous,ils],root),`${el('je',P[0])}${P[0]} · nous ${P[3]} · ils ${P[5]}`]);
+    rows.push(['Présent','present',TOT.includes(v.inf)?`<span style="color:var(--amber);font-size:12px">by heart</span>`:stems([je,nous,ils],root),`${el('je',P[0])}${P[0]} · nous ${P[3]} · ils ${P[5]}`]);
   }
   const impStem=v.impf?v.impf.stem:(P&&P[3].endsWith('ons')&&v.inf!=='être'?P[3].slice(0,-3):null);
-  if(impStem)rows.push(['Imparfait',stems([impStem],root),`${el('je',impStem+'ais')}${impStem}ais`+(v.inf==='être'?' · the only irregular one':'')]);
-  if(v.futur){const e=v.futur;rows.push(['Futur / Cond.',stems([e.stem],futReg),e.imp?`il ${e.stem}a · il ${e.stem}ait`:`${el('je',e.stem)}${e.stem}ai · ${el('je',e.stem)}${e.stem}ais`]);}
-  else if(P)rows.push(['Futur / Cond.',stems([futReg],futReg),`${el('je',futReg)}${futReg}ai · ${el('je',futReg)}${futReg}ais`]);
+  if(impStem)rows.push(['Imparfait','imparfait',stems([impStem],root),`${el('je',impStem+'ais')}${impStem}ais`+(v.inf==='être'?' · the only irregular one':'')]);
+  if(v.futur){const e=v.futur;rows.push(['Futur / Cond.','futur',stems([e.stem],futReg),e.imp?`il ${e.stem}a · il ${e.stem}ait`:`${el('je',e.stem)}${e.stem}ai · ${el('je',e.stem)}${e.stem}ais`]);}
+  else if(P)rows.push(['Futur / Cond.','futur',stems([futReg],futReg),`${el('je',futReg)}${futReg}ai · ${el('je',futReg)}${futReg}ais`]);
   const pp=v.passe?[v.passe.pp,v.passe.aux]:v.ppx;
   if(pp){const lead=pp[1]==='e'?'il est':pp[1]==='r'?"il s'est":pp[1]==='i'?'il a':"j'ai";
-    rows.push(['Passé comp.',v.passe?H(pp[0]):`<span style="color:var(--text2)">${rtEsc(pp[0])}</span>`,`${lead} ${pp[0]}`]);}
+    rows.push(['Passé comp.','passe',v.passe?H(pp[0]):`<span style="color:var(--text2)">${rtEsc(pp[0])}</span>`,`${lead} ${pp[0]}`]);}
   if(v.subj){const e=v.subj;
-    if(e.full)rows.push(['Subjonctif',`<span style="color:var(--amber);font-size:12px">by heart</span>`,`que ${el('je',e.full[0])}${e.full[0]} · que nous ${e.full[3]}`]);
-    else rows.push(['Subjonctif',stems([e.s1,e.s2],root),e.imp?`qu'il ${irrForm(e,'subj',2)}`:`que ${el('je',e.s1+'e')}${e.s1}e · que nous ${e.s2}ions`]);
+    if(e.full)rows.push(['Subjonctif','subj',`<span style="color:var(--amber);font-size:12px">by heart</span>`,`que ${el('je',e.full[0])}${e.full[0]} · que nous ${e.full[3]}`]);
+    else rows.push(['Subjonctif','subj',stems([e.s1,e.s2],root),e.imp?`qu'il ${irrForm(e,'subj',2)}`:`que ${el('je',e.s1+'e')}${e.s1}e · que nous ${e.s2}ions`]);
   }else if(P&&P[5].endsWith('ent')){const a=P[5].slice(0,-3),b=P[3].replace(/ons$/,'');
-    rows.push(['Subjonctif',stems([a,b],root),`que ${el('je',a+'e')}${a}e · que nous ${b}ions`]);}
+    rows.push(['Subjonctif','subj',stems([a,b],root),`que ${el('je',a+'e')}${a}e · que nous ${b}ions`]);}
   return `<div style="background:var(--surface2);border-radius:var(--radius-sm);padding:10px 12px">
     <div style="display:flex;align-items:baseline;gap:8px;margin-bottom:6px"><span style="font-family:'Playfair Display',serif;font-style:italic;font-size:18px;color:var(--text)">${rtEsc(v.inf)}</span><span style="font-size:11px;color:var(--text3)">${rtEsc(v.en)}</span></div>
-    ${rows.map(r=>`<div style="display:grid;grid-template-columns:82px minmax(84px,auto) 1fr;gap:4px 10px;align-items:baseline;padding:3px 0;border-top:1px solid var(--border)"><span style="font-size:10px;color:var(--text3);text-transform:uppercase;letter-spacing:.04em">${r[0]}</span><span style="font-size:15px">${r[1]}</span><span style="font-size:12px;color:var(--text3);font-style:italic">${rtEsc(r[2])}</span></div>`).join('')}
+    ${rows.map(r=>`<div onclick="irrConjOpen(${vi},'${r[1]}')" title="Show the full conjugation" style="display:grid;grid-template-columns:82px minmax(84px,auto) 1fr 12px;gap:4px 10px;align-items:baseline;padding:3px 4px;margin:0 -4px;border-top:1px solid var(--border);cursor:pointer;border-radius:4px" onmouseover="this.style.background='var(--surface)'" onmouseout="this.style.background=''"><span style="font-size:10px;color:var(--text3);text-transform:uppercase;letter-spacing:.04em">${r[0]}</span><span style="font-size:15px">${r[2]}</span><span style="font-size:12px;color:var(--text3);font-style:italic">${rtEsc(r[3])}</span><span style="font-size:11px;color:var(--text3)">›</span></div>`).join('')}
   </div>`;
 }
+// ── conjugation pop-up (click a tense row on a verb card)
+const IRR_PRON6=['je','tu','il / elle','nous','vous','ils / elles'];
+function irrConjData(v,key){
+  const P=v.present&&v.present.forms,futReg=v.inf.endsWith('re')?v.inf.slice(0,-1):v.inf.replace(/^s'/,'');
+  const imp=!!((v.futur&&v.futur.imp)||(v.subj&&v.subj.imp)||(v.passe&&v.passe.aux==='i'));
+  const persons=imp?[2]:[0,1,2,3,4,5];
+  const six=(fn,stemFn)=>persons.map(p=>({p,form:fn(p),stem:stemFn?stemFn(p):null}));
+  if(key==='present')return{title:'Présent',cols:[{rows:six(p=>P[p],p=>rtSplit(P[p],'present',p).stem)}]};
+  if(key==='imparfait'){const s=v.impf?v.impf.stem:P[3].slice(0,-3);return{title:'Imparfait',cols:[{rows:six(p=>s+IRR_END.imp[p],()=>s)}]};}
+  if(key==='futur'){const s=v.futur?v.futur.stem:futReg;return{title:'Futur simple · Conditionnel',cols:[{head:'Futur',rows:six(p=>s+IRR_END.futur[p],()=>s)},{head:'Conditionnel',rows:six(p=>s+IRR_END.cond[p],()=>s)}]};}
+  if(key==='subj'){
+    if(v.subj){const e=v.subj;return{title:'Subjonctif présent',subj:true,cols:[{rows:six(p=>irrForm(e,'subj',p),p=>e.full?null:(p===3||p===4?e.s2:e.s1))}]};}
+    const a=P[5].slice(0,-3),b=P[3].slice(0,-3);return{title:'Subjonctif présent',subj:true,cols:[{rows:six(p=>(p===3||p===4?b:a)+IRR_END.subj[p],p=>p===3||p===4?b:a)}]};
+  }
+  if(key==='passe'){
+    const [pp,aux]=v.passe?[v.passe.pp,v.passe.aux]:v.ppx;
+    const AV=['ai','as','a','avons','avez','ont'],ET=['suis','es','est','sommes','êtes','sont'],RF=['me suis',"t'es","s'est",'nous sommes','vous êtes','se sont'];
+    const agree=p=>aux==='a'||aux==='i'?pp:(p<3?pp+'(e)':pp.endsWith('s')?pp+'(es)':pp+'(e)s');
+    return{title:'Passé composé',note:aux==='e'||aux==='r'?'with être: the participle agrees with the subject':'with avoir',cols:[{rows:persons.map(p=>({p,aux:aux==='a'||aux==='i'?AV[p]:aux==='e'?ET[p]:RF[p],form:agree(p),stem:pp}))}]};
+  }
+}
+function irrConjOpen(i,key){
+  const v=irrVerbs()[i],d=irrConjData(v,key);if(!d)return;
+  const H=s=>`<span style="color:var(--blue);font-weight:600">${rtEsc(s)}</span>`;
+  const line=(r,subj)=>{
+    let pr=IRR_PRON6[r.p];if(r.p===2&&d.cols[0].rows.length===1)pr='il';
+    const first=r.aux||r.form;
+    if(r.p===0&&/^[aeiouyhâàéèêîïôûœ]/i.test(first))pr="j'";else pr+=' ';
+    if(subj)pr=(/^(il|ils)/.test(pr)?"qu'":'que ')+pr;
+    const body=r.stem&&r.form.startsWith(r.stem)?H(r.stem)+rtEsc(r.form.slice(r.stem.length)):rtEsc(r.form);
+    return `<div style="display:flex;gap:0;padding:5px 0;border-bottom:1px solid var(--border);font-size:16px"><span style="color:var(--purple);white-space:pre">${rtEsc(pr)}${r.aux?rtEsc(r.aux)+' ':''}</span><span style="font-family:'Playfair Display',serif;font-style:italic">${body}</span></div>`;
+  };
+  const cols=d.cols.map(c=>`<div style="flex:1;min-width:190px">${c.head?`<div style="font-size:10px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--text3);margin-bottom:4px">${c.head}</div>`:''}${c.rows.map(r=>line(r,d.subj)).join('')}</div>`).join('');
+  irrConjClose();
+  const o=document.createElement('div');o.id='irrConjModal';
+  o.style.cssText='position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:9999;display:flex;align-items:center;justify-content:center;padding:16px';
+  o.onclick=e=>{if(e.target===o)irrConjClose();};
+  o.innerHTML=`<div class="day-panel" style="max-width:${d.cols.length>1?520:360}px;width:100%;padding:16px 18px;max-height:85vh;overflow:auto">
+    <div style="display:flex;align-items:baseline;gap:8px;margin-bottom:2px"><span style="font-family:'Playfair Display',serif;font-style:italic;font-size:22px">${rtEsc(v.inf)}</span><span style="font-size:12px;color:var(--text3)">${rtEsc(v.en)}</span>
+      <button class="btn" style="margin-left:auto;font-size:12px;padding:4px 10px" onclick="irrConjClose()">✕</button></div>
+    <div style="font-size:11px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--blue);margin-bottom:8px">${d.title}</div>
+    ${d.note?`<div style="font-size:11px;color:var(--amber);margin-bottom:6px">${d.note}</div>`:''}
+    <div style="display:flex;gap:18px;flex-wrap:wrap">${cols}</div>
+    <div style="font-size:11px;color:var(--text3);margin-top:10px">Highlighted = stem</div></div>`;
+  document.body.appendChild(o);
+  document.addEventListener('keydown',irrConjEsc);
+}
+function irrConjEsc(e){if(e.key==='Escape')irrConjClose();}
+function irrConjClose(){const o=document.getElementById('irrConjModal');if(o)o.remove();document.removeEventListener('keydown',irrConjEsc);}
+
 function irrRefHTML(){
   const q=(rtState.irrQ||'').trim().toLowerCase(),all=irrVerbs();
   const qd=irrDeaccent(q).replace(/^s'/,''),match=v=>!q||irrDeaccent(v.inf).replace(/^s'/,'').startsWith(qd)||(' '+v.en.toLowerCase()).includes(' '+q.replace(/^to /,''));
@@ -6064,7 +6115,7 @@ function irrRefHTML(){
       <div style="font-size:10px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--text3)">📖 Look up a verb</div>
       <input id="irrSearch" value="${rtEsc(rtState.irrQ||'')}" placeholder="voir, to see…" autocomplete="off" autocapitalize="off" spellcheck="false" oninput="irrSearch(this.value)"
         style="margin-left:auto;width:180px;background:var(--surface2);border:1px solid var(--border);border-radius:var(--radius-sm);color:var(--text);font-size:13px;padding:6px 10px;outline:none;font-family:Inter,sans-serif"></div>
-    <div style="font-size:11px;color:var(--text3);margin-bottom:10px">Each tense shows its <b>stem</b>, then an example. <span style="color:var(--blue);font-weight:600">Highlighted</span> = the stem changes from the infinitive; <span style="color:var(--text2)">plain</span> = it doesn't.</div>
+    <div style="font-size:11px;color:var(--text3);margin-bottom:10px">Each tense shows its <b>stem</b>, then an example. Tap a row for the full conjugation. <span style="color:var(--blue);font-weight:600">Highlighted</span> = the stem changes from the infinitive; <span style="color:var(--text2)">plain</span> = it doesn't.</div>
     <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(340px,1fr));gap:8px">${list.map(irrRefCard).join('')||'<div style="font-size:12px;color:var(--text3)">No verb matches.</div>'}</div>
     ${cut?`<button class="btn" style="margin-top:10px;font-size:12px" onclick="rtState.irrRefAll=true;renderContent()">Show all ${total} verbs</button>`:(!q&&rtState.irrRefAll?`<button class="btn" style="margin-top:10px;font-size:12px" onclick="rtState.irrRefAll=false;renderContent()">Show the 12 most common</button>`:'')}
   </div>`;
