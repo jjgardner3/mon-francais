@@ -5756,7 +5756,7 @@ function rtPPBody(){
   }
   return `${rtProgress()}<div class="question-card">
     <div style="display:flex;align-items:baseline;gap:10px;margin-bottom:14px;flex-wrap:wrap">
-      <span style="font-size:24px;font-family:'Playfair Display',serif;font-style:italic;color:var(--text)">${rtEsc(v.infinitive)}</span>
+      <span onclick="rtConjOpen('${v.id}')" title="Show all conjugations" style="font-size:24px;font-family:'Playfair Display',serif;font-style:italic;color:var(--text);cursor:pointer;border-bottom:1px dotted var(--text3)">${rtEsc(v.infinitive)}</span><button class="btn" style="font-size:11px;padding:3px 9px" onclick="rtConjOpen('${v.id}')">📖 Conjugations</button>
       <span style="font-size:13px;color:var(--text2)">${rtEsc(v.translation)}</span>
       ${item.isNew?'<span style="font-size:10px;padding:2px 7px;border-radius:10px;background:var(--amber-dim);color:var(--amber);margin-left:auto">NEW</span>':''}</div>
     <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px">${fields}</div>
@@ -6102,6 +6102,32 @@ function irrConjOpen(i,key){
   document.body.appendChild(o);
   document.addEventListener('keydown',irrConjEsc);
 }
+// ── full conjugation pop-up for a verb in the main verb list (Temps primitifs)
+function rtConjOpen(id){
+  const v=rtVerb(id);if(!v)return;
+  const T=[['present','Présent'],['imparfait','Imparfait'],['futur','Futur simple'],['conditional','Conditionnel'],['passe','Passé composé'],['subjunctive','Subjonctif']];
+  const blocks=T.filter(([k])=>Array.isArray(v.tenses[k])&&v.tenses[k].length===6).map(([k,label])=>{
+    const lines=v.tenses[k].map((f,p)=>{
+      const pr=rtPrefix(p,f,k==='passe'?'present':k);
+      const body=k==='passe'?rtEsc(f):rtColor(f,k,p);
+      return `<div style="padding:3px 0;border-bottom:1px solid var(--border);font-size:14px"><span style="color:var(--purple);white-space:pre">${rtEsc(pr)}</span><span style="font-family:'Playfair Display',serif;font-style:italic">${body}</span></div>`;
+    }).join('');
+    return `<div><div style="font-size:10px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--blue);margin-bottom:4px">${label}</div>${lines}</div>`;
+  }).join('');
+  irrConjClose();
+  const o=document.createElement('div');o.id='irrConjModal';
+  o.style.cssText='position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:9999;display:flex;align-items:center;justify-content:center;padding:16px';
+  o.onclick=e=>{if(e.target===o)irrConjClose();};
+  o.innerHTML=`<div class="day-panel" style="max-width:780px;width:100%;padding:16px 18px;max-height:88vh;overflow:auto">
+    <div style="display:flex;align-items:baseline;gap:8px;flex-wrap:wrap;margin-bottom:4px"><span style="font-family:'Playfair Display',serif;font-style:italic;font-size:24px">${rtEsc(v.infinitive)}</span><span style="font-size:12px;color:var(--text3)">${rtEsc(v.translation)}</span>
+      <button class="btn" style="margin-left:auto;font-size:12px;padding:4px 10px" onclick="irrConjClose()">✕</button></div>
+    <div style="font-size:12px;color:var(--text2);margin-bottom:12px">participe passé <b>${rtEsc(v.pp)}</b> · auxiliary <b>${rtEsc(v.aux)}</b></div>
+    <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:14px 18px">${blocks}</div>
+    <div style="font-size:11px;color:var(--text3);margin-top:12px"><span style="color:var(--blue)">Stem</span> + <span style="color:var(--coral);font-weight:700">ending</span> · Esc or tap outside to close</div></div>`;
+  document.body.appendChild(o);
+  document.addEventListener('keydown',irrConjEsc);
+}
+
 function irrConjEsc(e){if(e.key==='Escape')irrConjClose();}
 function irrConjClose(){const o=document.getElementById('irrConjModal');if(o)o.remove();document.removeEventListener('keydown',irrConjEsc);}
 
