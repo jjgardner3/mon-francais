@@ -123,6 +123,16 @@ body { font-family: 'Inter', sans-serif; background: var(--bg); color: var(--tex
 .nav-tab:hover { background: var(--surface2); color: var(--text); }
 .nav-tab.active { background: var(--surface3); color: var(--text); }
 .nav-dot { width: 7px; height: 7px; border-radius: 50%; flex-shrink: 0; }
+/* Sign-in / account button: a normal flex item at the end of the top bar */
+#authBtn {
+  flex-shrink: 0; margin-left: 12px;
+  background: transparent; border: 1px solid #2a2d3a; border-radius: 20px;
+  color: #888; font-size: 12px; font-family: 'Inter', sans-serif;
+  padding: 4px 12px; cursor: pointer; white-space: nowrap;
+  max-width: 160px; overflow: hidden; text-overflow: ellipsis;
+  -webkit-appearance: none;
+}
+#authBtn:hover { color: var(--text); border-color: var(--border2); }
 
 /* BOTTOM NAV (mobile only) */
 .bottom-nav {
@@ -400,6 +410,8 @@ body { font-family: 'Inter', sans-serif; background: var(--bg); color: var(--tex
   /* Nav — hide tabs on mobile, use bottom bar */
   .topnav { padding: 0 0.75rem; gap: 0; height: 48px; }
   .brand { font-size: 15px; margin-right: auto; }
+  /* Bigger tap target for sign-in on phones */
+  #authBtn { min-height: 36px; padding: 6px 14px; font-size: 13px; color: var(--text2); border-color: var(--border2); max-width: 55vw; }
   .nav-tabs { display: none; }
   .bottom-nav { display: block !important; }
 
@@ -473,6 +485,15 @@ body { font-family: 'Inter', sans-serif; background: var(--bg); color: var(--tex
 @supports (padding-bottom: env(safe-area-inset-bottom)) {
   .content { padding-bottom: calc(1.5rem + env(safe-area-inset-bottom)); }
   .topnav { padding-left: max(1.5rem, env(safe-area-inset-left)); padding-right: max(0.75rem, env(safe-area-inset-right)); }
+}
+/* Home-screen app (black-translucent status bar + viewport-fit=cover): the page
+   runs under the iPhone status bar / notch, so push the top bar down below it.
+   Otherwise the sign-in button sits under the clock/battery and taps never reach it. */
+@supports (padding-top: env(safe-area-inset-top)) {
+  .topnav { padding-top: env(safe-area-inset-top); height: calc(52px + env(safe-area-inset-top)); }
+  @media (max-width: 640px) {
+    .topnav { height: calc(48px + env(safe-area-inset-top)); padding-left: max(0.75rem, env(safe-area-inset-left)); }
+  }
 }
 </style>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
@@ -824,13 +845,12 @@ function renderNav() {
   // Auth button in topnav
   const nav = document.querySelector('.topnav');
   if (nav && !document.getElementById('authBtn')) {
-    nav.style.position = 'relative';
     const btn = document.createElement('button');
     btn.id = 'authBtn';
     btn.onclick = openAuthModal;
     btn.title = 'Sign in to sync progress';
     btn.textContent = '\u2601 Sign in';
-    btn.style.cssText = 'position:absolute;right:12px;top:50%;transform:translateY(-50%);background:transparent;border:1px solid #2a2d3a;border-radius:20px;color:#888;font-size:12px;padding:4px 12px;cursor:pointer;white-space:nowrap;max-width:120px;overflow:hidden;text-overflow:ellipsis;';
+    btn.type = 'button';
     nav.appendChild(btn);
   }
   renderAuthButton();
