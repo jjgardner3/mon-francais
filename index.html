@@ -2309,6 +2309,7 @@ function renderVocabHTML() {
 
   const card = deck[vocabState.cardIndex % deck.length];
   const rev = vocabState.revealed;
+  const flip = vocabIsReverse(card);
   const cardPct = Math.round((1 - deck.length / Math.max(stats.total, 1)) * 100);
 
   // Timed mode toggle
@@ -2338,6 +2339,7 @@ function renderVocabHTML() {
     </div>
     ${genStatus}
     ${timedToggle}
+    ${vocabDirHTML()}
     <div class="progress-bar-wrap" style="margin-top:10px">
       <div class="progress-bar-fill" style="width:${cardPct}%"></div>
     </div>
@@ -2346,16 +2348,16 @@ function renderVocabHTML() {
       <div id="vocabTimerBar" class="vocab-timer-bar ${vocabState.timerExpired?'urgent':''}"
         style="width:${vocabState.timerExpired?'0':'100'}%"></div>
     </div>` : ''}
-    <div class="card-area" onclick="${rev ? '' : 'revealVocab()'}" style="cursor:${rev ? 'default' : 'pointer'};margin-top:1rem;${card.reverse && !rev ? '' : genderCardStyle(card)}">
+    <div class="card-area" onclick="${rev ? '' : 'revealVocab()'}" style="cursor:${rev ? 'default' : 'pointer'};margin-top:1rem;${flip && !rev ? '' : genderCardStyle(card)}">
       ${card.isNew ? `<div style="font-size:10px;font-weight:600;letter-spacing:.06em;color:var(--blue);background:var(--blue-dim);padding:2px 10px;border-radius:10px;display:inline-block;margin-bottom:8px">NEW</div>` : ''}
       ${card.category === 'mine' ? `<div style="font-size:10px;font-weight:600;letter-spacing:.06em;color:var(--coral);background:var(--coral-dim);padding:2px 10px;border-radius:10px;display:inline-block;margin:0 0 8px 6px">✦ MES EXPRESSIONS</div>` : ''}
-      ${card.reverse
+      ${flip
         ? `<div class="card-front" style="font-size:22px">${card.english}</div>
            <div style="font-size:11px;color:var(--text3);margin-top:4px">Say it in French${card.type ? ' · ' + card.type : ''}</div>`
         : genderWordHTML(card, 'lg', card.type && !/^(nm|nf|noun|word)$/i.test(card.type) ? card.type : '')}
-      ${!rev ? `<div class="card-sub" style="margin-top:12px">${card.reverse ? 'Say it aloud, then click to check' : 'Click to reveal · tap 🔊 to hear'}</div>` : ''}
+      ${!rev ? `<div class="card-sub" style="margin-top:12px">${flip ? 'Say it aloud, then click to check' : 'Click to reveal · tap 🔊 to hear'}</div>` : ''}
       ${rev ? `<div class="card-back">
-        ${card.reverse
+        ${flip
           ? genderWordHTML(card, 'md')
           : `<div class="card-translation">${card.english}</div>`}
         ${card.note ? `<div style="font-size:12px;color:var(--amber);margin-top:6px">${card.note}</div>` : ''}
@@ -2385,7 +2387,7 @@ function renderVocabHTML() {
       Interval: ${getVocabSRS(card.id).interval}d · Reviews: ${getVocabSRS(card.id).seen}
     </div>
     ${vxHTML(card)}
-    ${vwAskHTML(card)}` : card.reverse ? '' : `<div class="btn-row" style="justify-content:center;margin-top:0">
+    ${vwAskHTML(card)}` : flip ? '' : `<div class="btn-row" style="justify-content:center;margin-top:0">
       <button class="btn" data-speak="${card.french}" onclick="event.stopPropagation();speakFrench(this.dataset.speak)">🔊 Hear it</button>
     </div>`}
     <div style="text-align:center;margin-top:8px">${vRemoveBtn(card.id)}</div>
@@ -2889,6 +2891,35 @@ function renderVocabList(stats) {
     ${!search && vocabBank.length > 60 ? `<div style="padding:10px 16px;font-size:11px;color:var(--text3)">Showing first 60 words · use search to find specific words</div>` : ''}
     ${hiddenHTML}
   </div>${myWordsHTML}`;
+}
+
+// ── Card direction (FR → EN, EN → FR, or a mix) ──────────────────
+const VOCAB_DIR_KEY = 'fpl_vocab_dir';
+let vocabDir = (() => { try { const d = localStorage.getItem(VOCAB_DIR_KEY); return ['fr','en','mix'].includes(d) ? d : 'fr'; } catch { return 'fr'; } })();
+function setVocabDir(d) {
+  vocabDir = d;
+  try { localStorage.setItem(VOCAB_DIR_KEY, d); } catch {}
+  vocabState.revealed = false; vocabState.timerExpired = false;
+  renderContent();
+}
+// true → show the English and ask for the French
+function vocabIsReverse(card) {
+  if (!card) return false;
+  if (vocabDir === 'en') return true;
+  if (vocabDir === 'mix') {
+    if (card.category === 'mine') return true;      // your own phrases stay English-first
+    if (card.isNew) return false;                   // brand-new words: learn the meaning first
+    let h = 0; for (const ch of String(card.id)) h = (h * 31 + ch.charCodeAt(0)) | 0;
+    return ((h + (getVocabSRS(card.id).seen || 0)) & 1) === 1;  // alternates each review
+  }
+  return !!card.reverse;                            // 'fr': unchanged behaviour
+}
+function vocabDirHTML() {
+  const opt = (d, l) => `<button class="btn" onclick="event.stopPropagation();setVocabDir('${d}')" style="font-size:11px;padding:3px 9px;${vocabDir===d?'color:var(--blue);border-color:var(--blue);background:var(--blue-dim)':'color:var(--text3)'}">${l}</button>`;
+  return `<div style="display:flex;align-items:center;gap:6px;margin-top:8px;flex-wrap:wrap">
+    <span style="font-size:11px;color:var(--text3)">Card side</span>
+    ${opt('fr','FR → EN')}${opt('en','EN → FR')}${opt('mix','Mix')}
+  </div>`;
 }
 
 let _vocabTimerHandle = null;
