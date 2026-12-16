@@ -1285,7 +1285,8 @@ function vHidden() { return state._vocabHidden || (state._vocabHidden = {}); }
 function vIsHidden(id) { return !!(state._vocabHidden && state._vocabHidden[id]); }
 function vWordById(id) {
   return (state._mined || []).find(w => w.id === id) || vocabBank.find(w => w.id === id)
-    || (typeof getBuiltinIdioms === 'function' ? getBuiltinIdioms().find(w => w.id === id) : null);
+    || (typeof getBuiltinIdioms === 'function' ? getBuiltinIdioms().find(w => w.id === id) : null)
+    || (typeof getClassCorrections === 'function' ? getClassCorrections().find(w => w.id === id) : null);
 }
 function vocabRemove(id) {
   const w = vWordById(id); if (!w) return;
@@ -1801,7 +1802,56 @@ function getBuiltinIdioms() {
   return _idiomBuilt;
 }
 
+// ── Corrections de cours ─────────────────────────────────────────
+// Sentences from conversation classes: what you said, and the corrected French.
+// [class date, what you said, corrected French, English, tip]
+// Add new classes at the end; ids come from the date + corrected sentence, so
+// known marks and progress stick.
+const CLASS_CORRECTIONS = [
+  // Léo conversation class, Wed Dec 16 2026
+  ['2026-12-16',"Je préfère tutoi","On peut se tutoyer.","We can use « tu » with each other.","Tutoyer = to say « tu » to someone; se tutoyer = to use « tu » with each other."],
+  ['2026-12-16',"J'habite on a appartement à Paris","J'ai aussi un appartement à Paris.","I also have an apartment in Paris.","Avoir un appartement; habiter à Paris = to live in Paris."],
+  ['2026-12-16',"On partage notre temple entre Paris et New York","On partage notre temps entre Paris et New York.","We split our time between Paris and New York.","Le temps = time; le temple = a temple."],
+  ['2026-12-16',"Pour travail, je suis retrait","Je suis à la retraite.","I'm retired.","Être à la retraite; la retraite = retirement."],
+  ['2026-12-16',"Je vais parler français mieux","Je veux mieux parler français.","I want to speak French better.","Mieux goes before the infinitive: mieux parler."],
+  ['2026-12-16',"Pour 3 ans","Depuis trois ans.","For three years (and still going).","Depuis + present for something still going on; pendant for a finished stretch of time."],
+  ['2026-12-16',"Ma fille attendait assister à l'université à Paris","Ma fille faisait ses études à Paris.","My daughter was studying in Paris.","False friend: assister à = to attend an event, not a school. For school: faire ses études."],
+  ['2026-12-16',"J'ai entendu acheter une maison à Pommard","J'ai l'intention d'acheter une maison à Pommard.","I intend to buy a house in Pommard.","J'ai entendu = I heard. To intend to: avoir l'intention de + infinitive."],
+  ['2026-12-16',"D'ici à bout de 3 ou 5 ans, moi et ma mariée","D'ici trois à cinq ans, ma femme et moi…","Within three to five years, my wife and I…","Ma mariée = my bride (on the wedding day); ma femme = my wife. Moi goes last: ma femme et moi."],
+  ['2026-12-16',"Elle assiste à American University pour son master's","Elle fait son master à American University.","She's doing her master's at American University.","Faire son master. Assister à is for events, not schools."],
+  ['2026-12-16',"On a 24, et elle, et d'autres, 22","L'une a 24 ans, l'autre 22 ans.","One is 24, the other 22.","Age takes avoir + ans; for two people: l'une… l'autre."],
+  ['2026-12-16',"Tous les deux habitent à Washington","Toutes les deux habitent à Washington.","Both of them live in Washington.","Two women: toutes les deux. Tous les deux is for men or a mixed pair."],
+  ['2026-12-16',"Je vois l'arabe pour être un problème","L'arabe me pose parfois problème.","Arabic is sometimes a problem for me.","Poser problème à quelqu'un = to be a problem for someone."],
+  ['2026-12-16',"Est-ce que même chose en français ?","Est-ce que c'est pareil en français ?","Is it the same in French?","C'est pareil = it's the same (also: c'est la même chose)."],
+  ['2026-12-16',"J'essayais de regarder le programme nouvelle de Québec, et je n'ai pas compris quelque chose","J'ai essayé de regarder le journal québécois, et je n'ai rien compris.","I tried to watch the Quebec news, and I didn't understand a thing.","Le journal (télévisé) = the TV news. Ne… rien = nothing. One finished attempt takes the passé composé."],
+  ['2026-12-16',"Sa fiancé, elle habite à Beyrouth","Son fiancé, il habite à Beyrouth.","Her fiancé lives in Beirut.","Son/sa agrees with the noun, not the owner: son fiancé, sa fiancée."],
+  ['2026-12-16',"Ils ont rencontré à Paris","Ils se sont rencontrés à Paris.","They met in Paris.","Se rencontrer is reflexive, so it takes être and agrees: se sont rencontrés."],
+  ['2026-12-16',"Il y avait trois orages… 36 inches de neige","Il y a eu trois tempêtes de neige… 90 cm de neige.","There were three snowstorms… 90 cm (36 inches) of snow.","Un orage = a thunderstorm; une tempête de neige = a snowstorm. Il y a eu for events that happened."],
+  ['2026-12-16',"J'ai acheté trois chasseuses de neige","J'ai acheté trois souffleuses à neige.","I bought three snowblowers.","Une souffleuse à neige = a snowblower; un chasse-neige = a snowplough."],
+  ['2026-12-16',"J'ai grandi à Maryland","J'ai grandi dans le Maryland.","I grew up in Maryland.","Most US states take dans le: dans le Maryland, dans le Vermont. Feminine ones take en: en Californie."],
+  ['2026-12-16',"L'humidité, oh, c'était gros","L'humidité était étouffante.","The humidity was stifling.","Étouffant = stifling; gros is for size."],
+  ['2026-12-16',"C'est difficile pour expliquer","C'est difficile à expliquer.","It's hard to explain.","C'est + adjective + à + infinitive."],
+  ['2026-12-16',"Adi a diplômé de l'université Alabama","Addy est diplômée de l'université d'Alabama.","Addy graduated from the University of Alabama.","Être diplômé(e) de; it agrees with Addy: diplômée."],
+  ['2026-12-16',"Je suis enseigné online, en Zoom","J'enseigne en ligne, sur Zoom.","I teach online, on Zoom.","Enseigner takes avoir: j'enseigne. Online = en ligne; on Zoom = sur Zoom."],
+];
+let _ccBuilt = null;
+// Class corrections as word cards (theme 'cours'). The corrected French is the
+// card; what you said shows on the back, with the tip.
+function getClassCorrections() {
+  if (_ccBuilt) return _ccBuilt;
+  const used = new Set();
+  _ccBuilt = CLASS_CORRECTIONS.map(([date, said, french, english, tip], i) => {
+    let id = 'cc_' + date.replace(/-/g, '') + '_' + idmKey(french).replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 60);
+    while (used.has(id)) id += '-2';
+    used.add(id);
+    const note = [`You said: « ${said} »`, tip || ''].filter(Boolean).join(' · ');
+    return { id, french, english, type: 'phrase', example: '', note, said, classDate: date, group: 'cours', category: 'cours', rank: 95000 + i, noGender: true };
+  });
+  return _ccBuilt;
+}
+
 function getThemeWords(themeId) {
+  if (themeId === 'cours') return getClassCorrections().filter(w => !vIsHidden(w.id));
   if (themeId === 'mine') return getMinedWords();
   let words = vocabBank.filter(w => w.category === themeId && !vIsHidden(w.id));
   if (themeId !== 'idioms') return words;
@@ -1824,6 +1874,7 @@ function getRelatedPreps(card) {
 // ── Themes ───────────────────────────────────────────────────────
 const THEMES = [
   { id: 'mine',     emoji: '✦', label: 'Mes expressions',   labelEn: 'Everything you added' },
+  { id: 'cours',    emoji: '🎓', label: 'Corrections de cours', labelEn: 'Your class sentences, corrected' },
   { id: 'clothes',  emoji: '🧥', label: 'Vêtements',        labelEn: 'Clothes' },
   { id: 'kitchen',  emoji: '🍳', label: 'Cuisine',           labelEn: 'Kitchen' },
   { id: 'bedroom',  emoji: '🛏', label: 'Chambre',           labelEn: 'Bedroom' },
