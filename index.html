@@ -6371,6 +6371,31 @@ function rtResults(againCall,againLabel,headline){
 // Browse any time; "+" sends a phrase to Mes expressions (English first, say it in French).
 // ═══════════════════════════════════════
 const PACKS = [
+  // Words saved from speaking sessions. drip:0 → "Add all" puts them in Mes expressions today.
+  // Items: [french, english, note, example, example in English]
+  { id:'seance', emoji:'🎙', title:'Mots de séance', sub:'Words from your speaking sessions to work on', drip:0, sections:[
+    { t:'17 déc. · À retravailler', items:[
+      ["un groupe","a group; a band","Say the -oupe clearly: groupe, not « grup ».","Je suis dans un groupe de conversation le mercredi soir.","I'm in a conversation group on Wednesday evenings."],
+      ["préféré / préférée","favourite","Agrees with the noun: mon plat préféré, ma ville préférée.","Mon plat préféré, c'est le bœuf bourguignon.","My favourite dish is bœuf bourguignon."],
+      ["surtout","especially; above all","Surtout pas ! = definitely not!","J'aime les vins de Bourgogne, surtout le pommard.","I love Burgundy wines, especially Pommard."],
+      ["beau / bel / belle","beautiful; handsome; nice (weather)","Bel before a vowel: un bel appartement. Il fait beau = the weather's nice.","Il fait beau aujourd'hui, on mange dehors ?","It's nice out today, shall we eat outside?"],
+      ["ramener (il ramène)","to bring back (someone or something)","è in je/tu/il/ils ramène(nt); nous ramenons. For objects you return, also rapporter.","Je te ramène à la maison après le dîner.","I'll drive you home after dinner."],
+      ["l'époque (f.)","era; time, period","À l'époque = back then, in those days.","À l'époque, on n'avait pas de portable.","Back then, we didn't have mobile phones."],
+      ["le goût","taste","The t is silent: « gou ». Avoir du goût = to have good taste.","Ce vin a un goût de fruits rouges.","This wine tastes of red fruit."],
+      ["se rappeler (je me rappelle)","to remember","Double l in je/tu/il/ils rappelle(nt); nous nous rappelons. No « de »: je me rappelle ce jour.","Je me rappelle notre premier voyage à Paris.","I remember our first trip to Paris."],
+      ["un plat","a dish; a course","Le plat principal = the main course. Le plat du jour = today's special.","Le plat du jour, c'est un coq au vin.","Today's special is coq au vin."],
+      ["traditionnel / traditionnelle","traditional","Double n, and the -tion- sounds like « sion »: tra-di-sio-nel.","En Bourgogne, les plats traditionnels sont souvent mijotés.","In Burgundy, the traditional dishes are often slow-cooked."],
+      ["elle-même","herself","Also moi-même, lui-même, nous-mêmes, eux-mêmes.","Elle a rénové la cuisine elle-même.","She renovated the kitchen herself."],
+      ["le permis de conduire","driver's licence","Often just le permis.","Je voudrais passer mon permis de conduire en France.","I'd like to get my driver's licence in France."],
+      ["passer le permis","to take the driving test","Passer = take, not pass. To pass is réussir / avoir son permis.","Je passe le permis au printemps, j'espère l'avoir du premier coup.","I'm taking my driving test in the spring; I hope to pass first time."],
+      ["la conduite","driving (the act); behaviour","L'épreuve de conduite = the practical driving test. Le code = the written test.","L'épreuve de conduite dure environ une demi-heure.","The practical driving test lasts about half an hour."],
+    ]},
+    { t:'17 déc. · Les trouvailles de Jules', items:[
+      ["le bruit de fond","background noise","","Il y a trop de bruit de fond, je ne t'entends pas.","There's too much background noise, I can't hear you."],
+      ["Bon courage !","Hang in there! / Good luck with it!","For something hard or tiring ahead. For luck alone, bonne chance.","Tu as encore trois heures de route ? Bon courage !","You've still got three hours of driving? Hang in there!"],
+      ["le disquaire","record dealer; record shop","Used for the person and, casually, the shop.","Je cherche un disquaire qui vend des vinyles d'occasion.","I'm looking for a record shop that sells second-hand vinyl."],
+    ]},
+  ]},
   { id:'chantier', emoji:'🔨', title:'Le chantier', sub:'Renovation — quotes, follow-up, problems, handover', sections:[
     { t:'Premier contact & devis', items:[
       ["Je vous appelle pour des travaux de rénovation dans un appartement.","I'm calling about renovation work in an apartment."],
@@ -6626,7 +6651,7 @@ function mxAdd(items, source, dripPerDay) {
   const stamp = Date.now(); let added = 0; const fresh = [];
   items.forEach(x => {
     const fr = (x.french || '').trim(); if (!fr || have.has(pkKey(fr))) return; have.add(pkKey(fr));
-    const card = { id:'mine_x' + stamp + '_' + added, french:fr, english:x.english || '', type:x.type || 'phrase', example:x.example || '', note:x.note || '', category:'mine', reverse:true, rank:0, addedAt:stamp, source:source || 'Manual' };
+    const card = { id:'mine_x' + stamp + '_' + added, french:fr, english:x.english || '', type:x.type || 'phrase', example:x.example || '', exampleEn:x.exampleEn || '', note:x.note || '', category:'mine', reverse:true, rank:0, addedAt:stamp, source:source || 'Manual' };
     if (dripPerDay) card.availableFrom = start.getTime() + Math.floor(added / dripPerDay) * 86400000;
     fresh.push(card); added++;
     try { myWordsAdd(fr, x.english || '', source || 'Manual'); } catch {}
@@ -6636,7 +6661,7 @@ function mxAdd(items, source, dripPerDay) {
   return added;
 }
 const PACK_DRIP = 8;
-function pkItem(p, s, i){ const it = PACKS.find(x => x.id === p).sections[s].items[i]; return { french:it[0], english:it[1], note:it[2] || '' }; }
+function pkItem(p, s, i){ const it = PACKS.find(x => x.id === p).sections[s].items[i]; return { french:it[0], english:it[1], note:it[2] || '', example:it[3] || '', exampleEn:it[4] || '' }; }
 function pkAddOne(p, s, i, btn){
   const pack = PACKS.find(x => x.id === p);
   const n = mxAdd([pkItem(p, s, i)], 'Pack · ' + pack.title);
@@ -6645,8 +6670,9 @@ function pkAddOne(p, s, i, btn){
 function pkAddSection(p, s){
   const pack = PACKS.find(x => x.id === p);
   const items = pack.sections[s].items.map((_, i) => pkItem(p, s, i));
-  const n = mxAdd(items, 'Pack · ' + pack.title, PACK_DRIP);
-  packState.msg = n ? `✓ ${n} phrase${n>1?'s':''} added — ${n > PACK_DRIP ? PACK_DRIP + ' a day, starting today' : 'ready to review today'}.` : 'Already in Mes expressions.';
+  const drip = pack.drip ?? PACK_DRIP;
+  const n = mxAdd(items, 'Pack · ' + pack.title, drip);
+  packState.msg = n ? `✓ ${n} phrase${n>1?'s':''} added — ${drip && n > drip ? drip + ' a day, starting today' : 'ready to review today'}.` : 'Already in Mes expressions.';
   renderContent();
 }
 function pkSpeak(p, s, i, btn){ const it = PACKS.find(x => x.id === p).sections[s].items[i]; speakFrenchHQ(it[0].split(' / ')[0], btn); }
@@ -6700,7 +6726,7 @@ function renderPacksHTML(){
     <div class="ps-header" style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap">
       <div><div class="ps-title">${p.emoji} ${p.title}</div><div class="ps-sub">${p.sub}</div></div>${back}</div>
     ${packState.msg ? `<div style="font-size:12px;color:var(--green);margin:-4px 0 10px">${packState.msg}</div>` : ''}
-    <div style="font-size:12px;color:var(--text3);margin-bottom:12px">Adding a whole section drips it in at ${PACK_DRIP} a day so your review never floods.</div>
+    ${(p.drip ?? PACK_DRIP) ? `<div style="font-size:12px;color:var(--text3);margin-bottom:12px">Adding a whole section drips it in at ${p.drip ?? PACK_DRIP} a day so your review never floods.</div>` : ''}
     ${sections}
   </div>`;
 }
