@@ -1300,6 +1300,11 @@ function vRemoveBtn(id, compact) {
     : `<button class="btn" style="font-size:11px;padding:4px 10px;color:var(--text3)" onclick="event.stopPropagation();vocabRemove('${cEsc(id)}')" title="Remove this word — it won't come up again">🗑 Not relevant</button>`;
 }
 
+// The card on screen. Once revealed it stays put, even if adding a phrase to
+// Mes expressions shifts the deck (otherwise the rating lands on the new phrase).
+function vocabCurrentCard(deck) {
+  return (vocabState.revealed && deck.find(w => w.id === vocabState.currentId)) || deck[vocabState.cardIndex % deck.length];
+}
 function getVocabDeck(themeFilter) {
   const now = Date.now();
   const srsData = state._vocab2 || {};
@@ -1801,6 +1806,24 @@ function getRelatedPreps(card) {
   ).slice(0, 5);
 }
 
+// One row per related phrase, with a "+" that sends it to Mes expressions
+function relatedPrepsRowsHTML(rp, card) {
+  const have = pkMinedKeys();
+  return rp.map(r => {
+    const got = have.has(pkKey(r.french));
+    return `<div style="display:flex;align-items:center;gap:10px;margin-bottom:5px;font-size:13px;line-height:1.4">
+      <div style="flex:1;min-width:0"><span style="color:var(--blue);font-family:'Playfair Display',serif;font-style:italic">${r.french}</span><span style="color:var(--text3)"> → </span><span style="color:var(--text2)">${r.english}</span></div>
+      <button class="btn" style="font-size:13px;padding:3px 10px;flex:none;${got ? 'color:var(--green);border-color:var(--green)' : ''}" ${got ? 'disabled title="In Mes expressions"' : `title="Add to Mes expressions" data-id="${tbEsc(r.id)}" data-from="${tbEsc(card.french)}" onclick="event.stopPropagation();relatedPrepAdd(this)"`}>${got ? '✓' : '+'}</button>
+    </div>`;
+  }).join('');
+}
+function relatedPrepAdd(btn) {
+  const w = vWordById(btn.dataset.id); if (!w) return;
+  const n = mxAdd([{ french: w.french, english: w.english, type: w.type, example: w.example, note: w.note }], 'Vocab card · ' + btn.dataset.from);
+  btn.textContent = '✓'; btn.disabled = true; btn.style.color = 'var(--green)'; btn.style.borderColor = 'var(--green)';
+  btn.title = n ? 'Added to Mes expressions' : 'Already in Mes expressions';
+}
+
 // ── Themes ───────────────────────────────────────────────────────
 const THEMES = [
   { id: 'mine',     emoji: '✦', label: 'Mes expressions',   labelEn: 'Everything you added' },
@@ -2205,7 +2228,7 @@ function renderThemeBrowse() {
         ${w.note ? `<div style="font-size:12px;color:var(--amber);margin-top:6px">${w.note}</div>` : ''}
         ${rp.length ? `<div style="margin-top:12px;padding-top:10px;border-top:1px solid var(--border);text-align:left">
           <div style="color:var(--text3);font-size:10px;letter-spacing:.07em;text-transform:uppercase;margin-bottom:7px">With prepositions</div>
-          ${rp.map(r => `<div style="margin-bottom:5px;font-size:13px;line-height:1.4"><span style="color:var(--blue);font-family:'Playfair Display',serif;font-style:italic">${r.french}</span><span style="color:var(--text3)"> → </span><span style="color:var(--text2)">${r.english}</span></div>`).join('')}
+          ${relatedPrepsRowsHTML(rp, w)}
         </div>` : ''}
       </div>`}
     </div>
@@ -2287,7 +2310,8 @@ function renderVocabHTML() {
     </div>`;
   }
 
-  const card = deck[vocabState.cardIndex % deck.length];
+  const card = vocabCurrentCard(deck);
+  vocabState.currentId = card.id;
   const rev = vocabState.revealed;
   const cardPct = Math.round((1 - deck.length / Math.max(stats.total, 1)) * 100);
 
@@ -2345,11 +2369,7 @@ function renderVocabHTML() {
           if (!rp.length) return '';
           return `<div style="margin-top:12px;padding-top:10px;border-top:1px solid var(--border);text-align:left">
             <div style="display:flex;justify-content:space-between;align-items:baseline;gap:8px;margin-bottom:7px"><span style="color:var(--text3);font-size:10px;letter-spacing:.07em;text-transform:uppercase">With prepositions</span><span style="color:var(--purple);font-size:10px">💬 → Expressions deck</span></div>
-            ${rp.map(r=>`<div style="margin-bottom:5px;font-size:13px;line-height:1.4">
-              <span style="color:var(--blue);font-family:'Playfair Display',serif;font-style:italic">${r.french}</span>
-              <span style="color:var(--text3)"> → </span>
-              <span style="color:var(--text2)">${r.english}</span>
-            </div>`).join('')}
+            ${relatedPrepsRowsHTML(rp, card)}
           </div>`;
         })()}
       </div>` : ''}
@@ -2878,7 +2898,7 @@ function revealVocab() {
   if (_vocabTimerHandle) { clearTimeout(_vocabTimerHandle); _vocabTimerHandle = null; }
   renderContent();
   const deck = getVocabDeck(vocabState.theme);
-  const card = deck[vocabState.cardIndex % deck.length];
+  const card = vocabCurrentCard(deck);
   if (card?.french) setTimeout(() => speakFrench(card.french), 300);
 }
 
@@ -2900,7 +2920,7 @@ function startVocabTimer() {
 
 function rateVocab2(rating) {
   const deck = getVocabDeck(vocabState.theme);
-  const card = deck[vocabState.cardIndex % deck.length];
+  const card = vocabCurrentCard(deck);
   if (!card) return;
 
   // Track new card introduction — store the word ID so we don't re-introduce it tomorrow
