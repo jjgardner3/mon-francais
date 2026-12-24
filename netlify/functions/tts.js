@@ -2,6 +2,8 @@
 // Prefers Google Cloud Text-to-Speech (native French Chirp 3 HD voices) when
 // GOOGLE_TTS_API_KEY is set; otherwise falls back to OpenAI's speech API.
 const GOOGLE_VOICE = process.env.GOOGLE_TTS_VOICE || 'fr-FR-Chirp3-HD-Leda';
+// English side of the Écouter track. Same voice family, so it shares the monthly free allowance.
+const GOOGLE_VOICE_EN = process.env.GOOGLE_TTS_VOICE_EN || 'en-US-Chirp3-HD-Aoede';
 
 exports.handler = async (event) => {
   if (event.httpMethod !== 'POST') return { statusCode: 405, body: 'Method Not Allowed' };
@@ -11,8 +13,10 @@ exports.handler = async (event) => {
   const text = String(p.text || '').slice(0, 1500);
   if (!text) return json(400, { error: { message: 'No text.' } });
 
+  const english = p.lang === 'en';
   const googleKey = process.env.GOOGLE_TTS_API_KEY;
-  const openaiKey = process.env.OPENAI_API_KEY;
+  // strict: Google only. Écouter sends ~75 clips a day, so it must not slide onto the paid OpenAI voice.
+  const openaiKey = p.strict ? '' : process.env.OPENAI_API_KEY;
 
   try {
     if (googleKey) {
@@ -21,8 +25,8 @@ exports.handler = async (event) => {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           input: { text },
-          voice: { languageCode: 'fr-FR', name: p.voice || GOOGLE_VOICE },
-          audioConfig: { audioEncoding: 'MP3', speakingRate: 0.92 },
+          voice: english ? { languageCode: 'en-US', name: GOOGLE_VOICE_EN } : { languageCode: 'fr-FR', name: p.voice || GOOGLE_VOICE },
+          audioConfig: { audioEncoding: 'MP3', speakingRate: english ? 1 : 0.92 },
         }),
       });
       const d = await r.json().catch(() => ({}));
@@ -31,7 +35,7 @@ exports.handler = async (event) => {
       if (!openaiKey) return json(r.status || 502, { error: { message: d?.error?.message || 'Google speech failed (' + r.status + ')' } });
     }
 
-    if (!openaiKey) return json(500, { error: { message: 'No speech key set — add GOOGLE_TTS_API_KEY (or OPENAI_API_KEY) in Netlify.' } });
+    if (!openaiKey) return json(500, { error: { message: p.strict ? 'the Google voice key (GOOGLE_TTS_API_KEY) isn’t set in Netlify' : 'No speech key set — add GOOGLE_TTS_API_KEY (or OPENAI_API_KEY) in Netlify.' } });
     const upstream = await fetch('https://api.openai.com/v1/audio/speech', {
       method: 'POST',
       headers: { Authorization: 'Bearer ' + openaiKey, 'Content-Type': 'application/json' },
@@ -39,7 +43,7 @@ exports.handler = async (event) => {
         model: 'gpt-4o-mini-tts',
         voice: 'coral',
         input: text,
-        instructions: 'You are a native speaker of French from Paris. Read in natural, standard metropolitan French with authentic French pronunciation, correct liaisons and natural intonation — no English or American accent. Calm, clear, at a relaxed pace suitable for a learner.',
+        instructions: english ? 'Read in clear, natural American English at a relaxed pace.' : 'You are a native speaker of French from Paris. Read in natural, standard metropolitan French with authentic French pronunciation, correct liaisons and natural intonation — no English or American accent. Calm, clear, at a relaxed pace suitable for a learner.',
         response_format: 'mp3',
       }),
     });

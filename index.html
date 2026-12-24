@@ -760,6 +760,7 @@ const TABS = [
   { id:'schedule', label:'Schedule',        dot:'#4f8ef7' },
   { id:'traduire', label:'Traduire',        dot:'#4ecdc4', noBottom:true },
   { id:'vocab',    label:'Expressions',     dot:'#4f8ef7' },
+  { id:'ecouter',  label:'Écouter',         dot:'#4ecdc4', noBottom:true },
   { id:'parler',   label:'Parler',          dot:'#ff6b9d' },
   { id:'speaking', label:'Speaking',        dot:'#3ecf8e' },
   { id:'grammar',  label:'Grammar',         dot:'#a78bfa' },
@@ -863,6 +864,7 @@ function renderContent() {
   if (activeTab === 'schedule') c.innerHTML = renderScheduleHTML();
   else if (activeTab === 'traduire') c.innerHTML = renderTraduireHTML();
   else if (activeTab === 'vocab') c.innerHTML = renderVocabHTML();
+  else if (activeTab === 'ecouter') c.innerHTML = renderEcouterHTML();
   else if (activeTab === 'parler') c.innerHTML = renderParlerHTML();
   else if (activeTab === 'speaking') c.innerHTML = renderSpeakingHTML();
   else if (activeTab === 'grammar') c.innerHTML = renderGrammarHTML();
@@ -963,7 +965,7 @@ function renderScheduleHTML() {
   const weekPct = weekTotal ? Math.round(weekDone/weekTotal*100) : 0;
   let todayMins = 0; tasks.forEach(t => { if(ds[t.id]) { const m=parseInt(t.time)||0; todayMins+=m; } });
 
-  return `<div class="schedule-grid">
+  return `${ecBannerHTML()}<div class="schedule-grid">
     <div>
       <div class="week-header">
         <div class="week-title">Planning de la semaine</div>
@@ -2364,6 +2366,7 @@ function renderVocabHTML() {
         <div style="display:flex;gap:6px;flex-wrap:wrap">
           ${activeTheme ? `<button class="btn" style="font-size:11px;padding:4px 10px;color:var(--text3)" onclick="vocabState.theme=null;vocabState.cardIndex=0;vocabState.revealed=false;vocabState.filter='due';renderContent()">✕ All words</button>` : ''}
           <button class="btn" style="font-size:11px;padding:4px 10px;color:var(--blue);border-color:var(--blue)" onclick="switchTab('traduire')">🔍 How do I say…?</button>
+          <button class="btn" style="font-size:11px;padding:4px 10px;color:var(--teal);border-color:var(--teal)" onclick="switchTab('ecouter')">🎧 Écouter</button>
           <button class="btn" style="font-size:11px;padding:4px 10px;color:var(--green);border-color:var(--green)" onclick="vocabState.packsView=true;packState.open=null;renderContent()">📦 Packs</button>
           <button class="btn" style="font-size:11px;padding:4px 10px;color:var(--purple);border-color:var(--purple)" onclick="vocabState.themeView=true;renderContent()">🏷 Themes</button>
           <button class="btn" style="font-size:11px;padding:4px 10px;color:#ff8fab;border-color:#ff8fab" onclick="vocabState.genderDrill=true;vocabState.gdrillIdx=Math.floor(Math.random()*getGenderDrillDeck().length);vocabState.gdrillScore=0;vocabState.gdrillTotal=0;vocabState.gdrillStreak=0;vocabState.gdrillResult=null;renderContent()">🎯 Genre</button>
@@ -2408,6 +2411,7 @@ function renderVocabHTML() {
       <div style="display:flex;gap:6px;flex-wrap:wrap">
         ${activeTheme ? `<button class="btn" style="font-size:11px;padding:4px 10px;color:var(--text3)" onclick="vocabState.theme=null;vocabState.cardIndex=0;vocabState.revealed=false;vocabState.filter='due';renderContent()">✕ All words</button>` : ''}
         <button class="btn" style="font-size:11px;padding:4px 10px;color:var(--blue);border-color:var(--blue)" onclick="switchTab('traduire')">🔍 How do I say…?</button>
+          <button class="btn" style="font-size:11px;padding:4px 10px;color:var(--teal);border-color:var(--teal)" onclick="switchTab('ecouter')">🎧 Écouter</button>
           <button class="btn" style="font-size:11px;padding:4px 10px;color:var(--green);border-color:var(--green)" onclick="vocabState.packsView=true;packState.open=null;renderContent()">📦 Packs</button>
           <button class="btn" style="font-size:11px;padding:4px 10px;color:var(--purple);border-color:var(--purple)" onclick="vocabState.themeView=true;renderContent()">🏷 Themes</button>
       </div>
@@ -9247,6 +9251,353 @@ document.addEventListener('change', e => {
 
 renderNav();
 renderContent();
+
+// ═══════════════════════════════════════
+// ÉCOUTER — a daily 25-word listening track
+// ═══════════════════════════════════════
+// Each day: about 15 words you've already met (missed ones first) + 10 new ones
+// from the packs and themes. Order: French · pause · English · French · example.
+// The clips are joined into ONE audio file on the device, because an iPhone won't
+// reliably start a new clip (or the browser voice) once the screen is locked.
+// The voice is Google only (strict): it never falls back to the paid OpenAI voice.
+//   state._ecouter = { date, items:[{id,fr,en,ex,exEn,src,isNew}], hist:{ frenchKey: 'yyyy-mm-dd' last played }, once }
+const EC_SIZE = 25, EC_NEW = 10, EC_RATE = 24000;
+const EC_GAP = { recall: 2.0, afterEn: 0.8, beforeEx: 1.0, end: 2.2 };   // seconds of silence
+const ecAudio = new Audio();          // lives outside the page content, so re-renders never stop it
+ecAudio.setAttribute('playsinline', '');
+let ec = { busy: false, picking: false, msg: '', error: '', track: null, idx: -1 };
+
+function ecStore() { const e = state._ecouter || (state._ecouter = {}); if (!e.hist) e.hist = {}; return e; }
+function ecDaysAgo(n) { const d = new Date(); d.setDate(d.getDate() - n); return dateKey(d); }
+
+// ── Text for the voice: drop notes, abbreviations and slash alternatives ──
+function ecStrip(s) { return String(s || '').replace(/\([^)]*\)|\[[^\]]*\]/g, ' ').replace(/\s+/g, ' ').replace(/\s+([,;.])/g, '$1').trim(); }
+function ecSpoken(french, english) {
+  let f = ecStrip(french), e = ecStrip(english).replace(/(^|[\s;,/])(?:n|v|adj|adv|prep|conj|pron|interj|phr)\.(?=\s)/gi, '$1').trim();
+  const fp = f.split(/\s+\/\s+/), ep = e.split(/\s*(?:\s\/\s|;)\s*/).filter(Boolean);
+  // "Bonne soirée ! / Bonne journée !" = "Good evening! / Good day!" → keep the matching pair
+  const pairs = fp.length > 1 && fp.length === ep.length && fp[0].split(' ').length > 1 && /[.!?]$/.test(fp[0]);
+  f = fp[0].replace(/\bqqn\b/gi, "quelqu'un").replace(/\b(?:qqch|qch)\b\.?/gi, 'quelque chose').replace(/\s*…\s*$/, '');
+  e = (pairs ? ep[0] : ep.slice(0, 2).map((p, i, a) => i < a.length - 1 ? p.replace(/[.,]+$/, '') : p).join(', or '))
+    .replace(/\bsb\b/gi, 'somebody').replace(/\bsth\b/gi, 'something').replace(/\s*…\s*$/, '');
+  return { fr: f || String(french), en: e || String(english) };
+}
+// Much of the general word bank has its example's English run into the French; don't read that out as French
+function ecCleanExample(w) {
+  const x = String(w.example || '').trim();
+  return !x || x.length > 160 || /\b(the|is|are|was|my|his|her|they|this|would|with|you|of)\b/i.test(x) ? '' : x;
+}
+
+// ── Choosing the day's words ──────────────────────────────────────
+function ecSample(list, n, weight) {          // weighted random pick without repeats
+  return list.map(w => ({ w, k: Math.pow(Math.random(), 1 / weight(w)) })).sort((a, b) => b.k - a.k).slice(0, n).map(x => x.w);
+}
+function ecShuffle(a) { return cShuffle([...a]); }
+function ecItem(w, src, isNew) {
+  const ex = ecCleanExample(w);
+  return { id: w.id || '', fr: w.french, en: w.english, ex, exEn: ex ? (w.exampleEn || '') : '', src, isNew: !!isNew };
+}
+function ecPick() {
+  const now = Date.now(), srs = state._vocab2 || {}, hist = ecStore().hist, known = state._themeKnown || {};
+  const recent = ecDaysAgo(2), theme = id => THEMES.find(t => t.id === id);
+  const label = w => w.category === 'mine' ? 'Mes expressions' : theme(w.category) ? theme(w.category).label : 'Déjà vu';
+  const ok = w => w && w.french && w.english && !vIsHidden(w.id);
+  const packWords = PACKS.map(p => ({ label: p.title, words: p.sections.flatMap(s => s.items).map(it => ({ french: it[0], english: it[1], note: it[2], example: it[3] || '', exampleEn: it[4] || '' })) }));
+  const themeWords = THEMES.filter(t => t.id !== 'mine').map(t => ({ label: t.label, words: getThemeWords(t.id) }));
+  const sources = [...packWords, ...themeWords];
+
+  // Words already met: added by you, rated on a card, or heard here before
+  const seen = new Map();
+  const add = (w, src) => { const k = pkKey(w.french); if (ok(w) && !seen.has(k)) seen.set(k, { w, src, s: srs[w.id], k }); };
+  getMinedWords().filter(w => !w.availableFrom || w.availableFrom <= now).forEach(w => add(w, label(w)));
+  [...vocabBank, ...getBuiltinIdioms(), ...getClassCorrections()].filter(w => srs[w.id]).forEach(w => add(w, label(w)));
+  sources.forEach(g => g.words.forEach(w => { if (hist[pkKey(w.french)]) add(w, g.label); }));
+  const weight = x => {
+    if (known[x.w.id] || (x.s && x.s.interval >= 21)) return 0.4;        // solid already
+    if (x.s && x.s.seen > 1 && x.s.interval <= 2) return 5;              // keeps being missed
+    if (x.s && x.s.ef < 2.4) return 4;
+    if (!x.s && hist[x.k]) return 3;                                      // new here a few days ago
+    return x.s && x.s.due <= now ? 2 : 1;
+  };
+  const rested = [...seen.values()].filter(x => !(hist[x.k] && hist[x.k] >= recent));
+
+  // New words: take turns between packs and themes, so the big lists don't crowd out the small ones
+  const mineAll = pkMinedKeys(), used = new Set();
+  const fresh = sources.map(g => ({ label: g.label, words: ecShuffle(g.words.filter(w => ok(w) && !srs[w.id] && !known[w.id] && !hist[pkKey(w.french)] && !mineAll.has(pkKey(w.french)))) })).filter(g => g.words.length);
+  const news = [];
+  const takeNew = n => {
+    let order = [];
+    while (news.length < n) {
+      if (!order.length) { order = ecShuffle(fresh.filter(g => g.words.length)); if (!order.length) break; }
+      const g = order.pop(), w = g.words.pop(), k = w && pkKey(w.french);
+      if (!w || used.has(k) || seen.has(k)) continue;
+      used.add(k); news.push(ecItem(w, g.label, true));
+    }
+  };
+  takeNew(EC_NEW);
+  const old = ecSample(rested, EC_SIZE - news.length, weight).map(x => ecItem(x.w, x.src, false));
+  if (news.length + old.length < EC_SIZE) takeNew(EC_SIZE - old.length);   // not enough studied words yet
+
+  // Spread the new words through the list
+  const out = ecShuffle(old), nn = ecShuffle(news), step = (out.length + nn.length) / Math.max(1, nn.length);
+  nn.forEach((w, i) => out.splice(Math.min(out.length, Math.round(i * step + 1)), 0, w));
+  return out;
+}
+
+async function ecEnsureList() {
+  const today = dateKey(new Date());
+  if (ec.picking || (ecStore().date === today && ecStore().items?.length)) return;
+  ec.picking = true; ec.error = '';
+  try {
+    // Pull the cloud copy first, so another device's list for today (and newer progress) wins
+    if (supaUser) await Promise.race([supaSyncNow().catch(() => {}), new Promise(r => setTimeout(r, 6000))]);
+    if (vocabBank.length <= 100) await vocabLoadFromSupabase();
+    const e = ecStore();
+    if (!(e.date === today && e.items?.length)) {
+      const old = ecDaysAgo(60);
+      Object.keys(e.hist).forEach(k => { if (e.hist[k] < old) delete e.hist[k]; });
+      e.items = ecPick(); e.date = today;
+      saveState(state);
+    }
+  } catch (err) { console.warn('Écouter list failed', err); ec.error = 'Couldn’t choose today’s words. Check your connection and try again.'; }
+  ec.picking = false; ecRefresh();
+}
+
+// ── Example sentences for words without one (one request for the lot) ──
+async function ecFillExamples(items) {
+  items.forEach(x => { if (!x.ex) { const c = (vxCache[pkKey(x.fr)] || [])[0]; if (c) { x.ex = c.fr; x.exEn = c.en; } } });
+  const need = items.filter(x => !x.ex);
+  if (!need.length) return;
+  const prompt = `For each French word or expression below, write one natural, everyday French sentence that uses it in the given meaning, for an intermediate adult learner who lives part of the year in Paris. 6 to 14 words each, natural spoken French, easy to follow by ear. Conjugate or agree as needed.
+
+${need.map((x, i) => `${i}. ${x.fr} = ${x.en}`).join('\n')}
+
+Reply with a JSON array only, one object per line above: [{"i":0,"fr":"the French sentence","en":"a natural English translation"}]`;
+  const rows = parlerParseJSON(await parlerCallAI(prompt, 200 + need.length * 110), '[', ']');
+  rows.forEach(r => {
+    const x = need[r.i]; if (!x || !r.fr) return;
+    x.ex = String(r.fr).trim(); x.exEn = String(r.en || '').trim();
+    const k = pkKey(x.fr); if (!vxCache[k]?.length) vxCache[k] = [{ fr: x.ex, en: x.exEn }];   // vocab cards reuse it
+  });
+  vxSave();
+}
+
+// ── Voice clips, kept on this device so replays cost nothing ──────
+function ecDB() {
+  return new Promise((res, rej) => {
+    const r = indexedDB.open('mf-ecouter', 1);
+    r.onupgradeneeded = () => r.result.createObjectStore('clips');
+    r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error);
+  });
+}
+async function ecClips(op, key, val) {
+  const db = await ecDB();
+  try {
+    return await new Promise((res, rej) => {
+      const st = db.transaction('clips', op === 'get' ? 'readonly' : 'readwrite').objectStore('clips');
+      if (op === 'prune') { const c = st.openCursor(); c.onsuccess = () => { const x = c.result; if (!x) return res(); if (x.value.at < val) x.delete(); x.continue(); }; c.onerror = () => rej(c.error); return; }
+      const rq = op === 'get' ? st.get(key) : st.put(val, key);
+      rq.onsuccess = () => res(rq.result); rq.onerror = () => rej(rq.error);
+    });
+  } finally { db.close(); }
+}
+async function ecClip(lang, text) {
+  const key = lang + '|' + text;
+  try { const c = await ecClips('get', key); if (c) return c.buf; } catch {}
+  let err;
+  for (let attempt = 0; attempt < 3; attempt++) {
+    if (attempt) await new Promise(r => setTimeout(r, 1500 * attempt));
+    try {
+      const res = await fetch('/.netlify/functions/tts', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text, lang, strict: true }) });
+      const d = await res.json();
+      if (!res.ok || d.error || !d.audio) throw new Error(d.error?.message || 'HTTP ' + res.status);
+      const buf = Uint8Array.from(atob(d.audio), c => c.charCodeAt(0)).buffer;
+      try { await ecClips('put', key, { buf, at: Date.now() }); } catch {}
+      return buf;
+    } catch (e) { err = e; }
+  }
+  throw err;
+}
+// Decode one clip: trim dead air at the ends and even out the volume between voices
+async function ecDecode(buf) {
+  const Ctx = window.OfflineAudioContext || window.webkitOfflineAudioContext;
+  const ctx = new Ctx(1, 1, EC_RATE);
+  const audio = await new Promise((res, rej) => { const p = ctx.decodeAudioData(buf.slice(0), res, rej); if (p && p.then) p.then(res, rej); });
+  const d = audio.getChannelData(0), pad = Math.round(EC_RATE * 0.06);
+  let a = 0, b = d.length - 1, sum = 0, peak = 0;
+  while (a < b && Math.abs(d[a]) < 0.008) a++;
+  while (b > a && Math.abs(d[b]) < 0.008) b--;
+  a = Math.max(0, a - pad); b = Math.min(d.length, b + pad);
+  for (let i = a; i < b; i++) { sum += d[i] * d[i]; peak = Math.max(peak, Math.abs(d[i])); }
+  const gain = Math.min(3, 0.95 / (peak || 1), 0.12 / (Math.sqrt(sum / Math.max(1, b - a)) || 1));
+  const out = new Int16Array(b - a);
+  for (let i = a; i < b; i++) out[i - a] = d[i] * gain * 32767;
+  return out;
+}
+
+async function ecBuild(items) {
+  const say = items.map(x => ({ ...ecSpoken(x.fr, x.en), ex: x.ex ? ecStrip(x.ex) : '' }));
+  const jobs = new Map();
+  say.forEach(s => [['fr', s.fr], ['en', s.en], ['fr', s.ex]].forEach(([l, t]) => { if (t) jobs.set(l + '|' + t, [l, t]); }));
+  const pcm = new Map(); let done = 0;
+  await parlerPool([...jobs].map(([k, [l, t]]) => async () => {
+    pcm.set(k, await ecDecode(await ecClip(l, t)));
+    ec.msg = `Recording today’s track… ${Math.round(++done / jobs.size * 100)}%`; ecStatus();
+  }), 4);
+
+  const parts = [], cues = []; let len = 0;
+  const gap = s => { const n = Math.round(s * EC_RATE); parts.push(new Int16Array(n)); len += n; };
+  const put = k => { const d = pcm.get(k); parts.push(d); len += d.length; };
+  gap(0.3);
+  say.forEach(s => {
+    cues.push(len / EC_RATE);
+    put('fr|' + s.fr); gap(EC_GAP.recall);
+    put('en|' + s.en); gap(EC_GAP.afterEn);
+    put('fr|' + s.fr);
+    if (s.ex) { gap(EC_GAP.beforeEx); put('fr|' + s.ex); }
+    gap(EC_GAP.end);
+  });
+  const h = new DataView(new ArrayBuffer(44)), w = (o, s) => { for (let i = 0; i < s.length; i++) h.setUint8(o + i, s.charCodeAt(i)); };
+  w(0, 'RIFF'); h.setUint32(4, 36 + len * 2, true); w(8, 'WAVEfmt '); h.setUint32(16, 16, true); h.setUint16(20, 1, true); h.setUint16(22, 1, true);
+  h.setUint32(24, EC_RATE, true); h.setUint32(28, EC_RATE * 2, true); h.setUint16(32, 2, true); h.setUint16(34, 16, true); w(36, 'data'); h.setUint32(40, len * 2, true);
+  return { url: URL.createObjectURL(new Blob([h.buffer, ...parts], { type: 'audio/wav' })), cues, secs: len / EC_RATE, items };
+}
+
+// ── Playing ───────────────────────────────────────────────────────
+function ecTrackIsToday() { return !!ec.track && ec.track.date === ecStore().date; }
+async function ecToggle() {
+  if (ec.busy) return;
+  if (ecTrackIsToday() && ecAudio.src === ec.track.url) { if (ecAudio.paused) ecPlay(); else ecAudio.pause(); return; }
+  // iPhone only allows sound that starts inside the tap, so start a silent clip
+  // now and swap the finished track into the same player when it's ready.
+  try { ecAudio.loop = false; ecAudio.src = _HQ_SILENT; ecAudio.play().catch(() => {}); } catch {}
+  ec.busy = true; ec.error = ''; ec.msg = 'Getting today’s track ready…'; ecRefresh();
+  let lock = null;
+  try { lock = await navigator.wakeLock?.request('screen'); } catch {}
+  try {
+    await ecEnsureList();
+    const e = ecStore(), items = e.items || [], date = e.date;
+    if (!items.length) throw new Error('No words to play yet.');
+    if (items.some(x => !x.ex)) {
+      ec.msg = 'Writing example sentences…'; ecStatus();
+      try { await ecFillExamples(items); if (state._ecouter?.date === date) { state._ecouter.items = items; saveState(state); } }
+      catch (err) { console.warn('Écouter examples failed', err); }   // still play the words without one
+    }
+    const track = await ecBuild(items);
+    if (ec.track) URL.revokeObjectURL(ec.track.url);
+    ec.track = { ...track, date }; ec.idx = -1;
+    ecClips('prune', null, Date.now() - 14 * 86400000).catch(() => {});
+    ecAudio.src = track.url;
+    ec.busy = false; ec.msg = '';
+    await ecPlay();
+  } catch (err) {
+    console.warn('Écouter failed', err);
+    ec.error = 'The track didn’t finish: ' + (err.message || err) + '. Tap play to pick up where it stopped.';
+  } finally {
+    ec.busy = false; ec.msg = '';
+    try { lock?.release(); } catch {}
+    ecRefresh();
+  }
+}
+async function ecPlay() {
+  try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch {}
+  try { _hqAudio.pause(); window.speechSynthesis.cancel(); } catch {}
+  ecAudio.loop = !ecStore().once;
+  ecMediaSession();
+  try { await ecAudio.play(); } catch (e) { ec.msg = 'Ready. Tap play to start.'; ecRefresh(); return; }
+  // Playing it counts as hearing these words: they rest 2 days, and new ones come back as review
+  const e = ecStore(), d = ec.track.date;
+  if (ec.track.items.some(x => e.hist[pkKey(x.fr)] !== d)) { ec.track.items.forEach(x => { e.hist[pkKey(x.fr)] = d; }); saveState(state); }
+}
+function ecSeek(i) {
+  if (!ec.track) return;
+  const n = ec.track.cues.length;
+  ecAudio.currentTime = ec.track.cues[(i + n) % n];
+  ecTick();
+}
+function ecStep(dir) {
+  if (!ec.track) return;
+  const i = Math.max(0, ec.idx);
+  ecSeek(dir < 0 && ecAudio.currentTime - ec.track.cues[i] > 2.5 ? i : i + dir);   // back = restart this word first
+}
+function ecJump(i) { if (ec.track && !ec.busy && ecTrackIsToday()) { ecSeek(i); if (ecAudio.paused) ecPlay(); } }
+function ecSetLoop() { const e = ecStore(); e.once = !e.once; ecAudio.loop = !e.once; saveState(state); ecRefresh(); }
+function ecMediaSession() {
+  const ms = navigator.mediaSession; if (!ms) return;
+  const on = (a, f) => { try { ms.setActionHandler(a, f); } catch {} };
+  on('play', () => ecPlay()); on('pause', () => ecAudio.pause());
+  on('previoustrack', () => ecStep(-1)); on('nexttrack', () => ecStep(1));
+  on('seekto', d => { if (d.seekTime != null) ecAudio.currentTime = d.seekTime; });
+  ecMeta();
+}
+function ecMeta() {
+  if (!navigator.mediaSession || !window.MediaMetadata || !ec.track) return;
+  const x = ec.track.items[Math.max(0, ec.idx)];
+  navigator.mediaSession.metadata = new MediaMetadata({ title: x.fr, artist: x.en, album: `Mon Français · Écouter ${Math.max(0, ec.idx) + 1}/${ec.track.items.length}` });
+}
+function ecTick() {
+  if (!ec.track || ecAudio.src !== ec.track.url) return;
+  const t = ecAudio.currentTime + 0.05; let i = 0;
+  while (i + 1 < ec.track.cues.length && ec.track.cues[i + 1] <= t) i++;
+  const bar = document.getElementById('ecBar'); if (bar) bar.style.width = (ecAudio.currentTime / ec.track.secs * 100) + '%';
+  const clock = document.getElementById('ecClock'); if (clock) clock.textContent = ecClock();
+  if (i !== ec.idx) { ec.idx = i; ecMeta(); ecRefresh(); }
+}
+function ecClock() { return ec.track ? `${parlerFmt(ecAudio.currentTime)} / ${parlerFmt(ec.track.secs)}` : ''; }
+ecAudio.addEventListener('timeupdate', ecTick);
+['play', 'pause', 'ended'].forEach(ev => ecAudio.addEventListener(ev, () => {
+  if (!ec.track || ecAudio.src !== ec.track.url) return;
+  try { navigator.mediaSession.playbackState = ecAudio.paused ? 'paused' : 'playing'; } catch {}
+  ecRefresh();
+}));
+
+// ── Screen ────────────────────────────────────────────────────────
+function ecRefresh() { const el = document.getElementById('ecRoot'); if (el) el.outerHTML = renderEcouterHTML(); }
+function ecStatus() { const el = document.getElementById('ecMsg'); if (el) el.textContent = ec.msg; }
+function ecBannerHTML() {
+  return `<div class="c-banner" style="border-color:rgba(78,205,196,.35);background:var(--teal-dim);cursor:pointer" onclick="switchTab('ecouter')">
+    <div><div class="c-banner-t">🎧 Écouter</div><div class="c-banner-s">Today’s 25 words, read aloud. Put it on while you work out.</div></div>
+    <button class="btn" style="color:var(--teal);border-color:var(--teal)">Open</button></div>`;
+}
+function renderEcouterHTML() {
+  const e = ecStore(), today = dateKey(new Date());
+  const playingOld = ec.track && !ecTrackIsToday() && !ecAudio.paused;           // left playing past midnight
+  if (!playingOld && !ec.picking && !ec.error && (e.date !== today || !e.items?.length)) setTimeout(ecEnsureList, 0);
+  const ready = playingOld || (e.date === today && e.items?.length), items = playingOld ? ec.track.items : ready ? e.items : [];
+  const live = playingOld || ecTrackIsToday(), playing = live && !ec.busy && !ecAudio.paused, cur = live ? ec.track.items[ec.idx] : null;
+  const news = items.filter(x => x.isNew).length;
+  const btn = (label, call, extra = '') => `<button class="btn" onclick="${call}" ${extra}>${label}</button>`;
+  return `<div class="practice-screen" id="ecRoot">
+    <div class="ps-header"><div class="ps-title">Écouter</div>
+      <div class="ps-sub">${ready ? `${items.length - news} words you’ve met + ${news} new · French, English, French, example` : 'Your daily listening track'}</div></div>
+    <div class="day-panel" style="padding:1.25rem;text-align:center;margin:1rem 0">
+      <div style="min-height:92px;display:flex;flex-direction:column;justify-content:center;gap:5px">
+        ${ec.busy ? `<div style="display:flex;align-items:center;justify-content:center;gap:9px;font-size:14px;color:var(--text2)"><div class="spinner" style="width:16px;height:16px"></div><span id="ecMsg">${tbEsc(ec.msg)}</span></div>
+            <div style="font-size:12px;color:var(--text3)">Keep this screen open until it starts. After that you can lock your phone.</div>`
+        : cur ? `<div style="font-family:'Playfair Display',serif;font-size:24px;color:var(--text)">${tbEsc(cur.fr)}</div>
+            <div style="font-size:14px;color:var(--text2)">${tbEsc(cur.en)}</div>
+            ${cur.ex ? `<div style="font-size:13px;color:var(--blue);font-style:italic">${tbEsc(cur.ex)}</div>` : ''}`
+        : `<div style="font-size:14px;color:var(--text2)">${ready ? tbEsc(ec.msg || 'Tap play. The first play of the day takes a little while to record.') : ec.error ? '' : 'Choosing today’s words…'}</div>`}
+        ${ec.error ? `<div style="font-size:13px;color:var(--coral)">${tbEsc(ec.error)}</div>` : ''}
+      </div>
+      ${live ? `<div style="height:4px;border-radius:4px;background:var(--surface3);overflow:hidden;margin:14px 0 5px"><div id="ecBar" style="height:100%;background:var(--teal);width:${ecAudio.currentTime / ec.track.secs * 100}%"></div></div>
+        <div id="ecClock" style="font-size:11px;color:var(--text3);font-variant-numeric:tabular-nums">${ecClock()}</div>` : ''}
+      <div style="display:flex;justify-content:center;align-items:center;gap:10px;margin-top:12px">
+        ${btn('⏮', 'ecStep(-1)', `aria-label="Previous word" ${live && !ec.busy ? '' : 'disabled'}`)}
+        <button class="btn" onclick="${playingOld ? 'ecAudio.pause()' : ready ? 'ecToggle()' : "ec.error='';ecRefresh()"}" ${ec.busy || ec.picking ? 'disabled' : ''} style="font-size:16px;padding:12px 28px;color:var(--teal);border-color:var(--teal)">${playing ? '⏸ Pause' : ready ? '▶ Play' : 'Try again'}</button>
+        ${btn('⏭', 'ecStep(1)', `aria-label="Next word" ${live && !ec.busy ? '' : 'disabled'}`)}
+      </div>
+      <button class="btn" onclick="ecSetLoop()" aria-pressed="${!e.once}" style="font-size:12px;margin-top:12px;${e.once ? 'color:var(--text3)' : 'color:var(--green);border-color:var(--green)'}">🔁 Repeat ${e.once ? 'off' : 'on'}</button>
+    </div>
+    ${items.map((x, i) => `<div ${live ? `onclick="ecJump(${i})"` : ''} style="display:flex;gap:12px;padding:10px 12px;border-radius:var(--radius-sm);border:1px solid ${cur === x || (live && i === ec.idx) ? 'var(--teal)' : 'transparent'};${live ? 'cursor:pointer' : ''}">
+      <span style="font-size:12px;color:var(--text3);min-width:18px;padding-top:2px;font-variant-numeric:tabular-nums">${i + 1}</span>
+      <div style="flex:1;min-width:0"><div style="font-size:15px;color:var(--text)">${tbEsc(x.fr)} ${x.isNew ? '<span class="c-tag" style="color:var(--blue);background:var(--blue-dim)">new</span>' : ''}</div>
+        <div style="font-size:13px;color:var(--text2)">${tbEsc(x.en)}</div>
+        ${x.ex ? `<div style="font-size:12px;color:var(--text3);font-style:italic;margin-top:2px">${tbEsc(x.ex)}${x.exEn ? ` <span style="font-style:normal">· ${tbEsc(x.exEn)}</span>` : ''}</div>` : ''}</div>
+      <span style="font-size:11px;color:var(--text3);text-align:right;max-width:90px">${tbEsc(x.src)}</span>
+    </div>`).join('')}
+  </div>`;
+}
 </script>
 <!-- Auth Modal -->
 <div id="authModal" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,0.7);z-index:1000;align-items:flex-start;justify-content:center;overflow-y:auto;-webkit-overflow-scrolling:touch;padding:max(env(safe-area-inset-top,20px),40px) 16px max(env(safe-area-inset-bottom,20px),80px);">
