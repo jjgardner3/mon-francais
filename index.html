@@ -5872,7 +5872,8 @@ function rtPPBody(){
   let fb='';
   if(r){
     const a=rtAnchors(v);const nWrong=RT_PP_FIELDS.filter(f=>!r[f.k].ok).length;
-    const derived=[['Imparfait',`je ${v.tenses.imparfait[0]}`,v.id==='etre'?'exception (ét-)':`nous → ${a.nous||'?'}-`],['Subjonctif',`que je ${v.tenses.subjunctive[0]}`,RT_SUBJ_EXC.includes(v.id)?'exceptions card':`ils → ${a.ils||'?'}-`],['Futur',`je ${v.tenses.futur[0]}`,a.futRegular?'infinitive':'irregular stem']]
+    const pf=t=>rtPrefix(0,v.tenses[t][0],t)+v.tenses[t][0];
+    const derived=[['Imparfait',pf('imparfait'),v.id==='etre'?'exception (ét-)':`nous → ${a.nous||'?'}-`],['Subjonctif',pf('subjunctive'),RT_SUBJ_EXC.includes(v.id)?'exceptions card':`ils → ${a.ils||'?'}-`],['Futur',pf('futur'),a.futRegular?'infinitive':'irregular stem'],['Conditionnel',pf('conditional'),`futur stem → ${a.futStem}-`]]
       .map(d=>`<div style="display:flex;gap:10px;font-size:12px;padding:3px 0;flex-wrap:wrap"><span style="min-width:80px;color:var(--text3)">${d[0]}</span><span style="color:var(--text);font-style:italic">${rtEsc(d[1])}</span><span style="margin-left:auto;color:var(--blue)">${rtEsc(d[2])}</span></div>`).join('');
     const col=nWrong===0?'var(--green)':nWrong===1?'var(--amber)':'var(--coral)';
     fb=`<div style="margin-top:1rem;padding:10px 14px;background:var(--surface2);border-radius:var(--radius-sm);border-left:3px solid ${col}">
