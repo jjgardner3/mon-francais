@@ -6396,6 +6396,36 @@ function rtResults(againCall,againLabel,headline){
 // Browse any time; "+" sends a phrase to Mes expressions (English first, say it in French).
 // ═══════════════════════════════════════
 const PACKS = [
+  // Vocabulary from stories read for practice. drip:0 → "Add all" puts them in Mes expressions today.
+  // Items: [french, english, note, example, example in English] — examples are our own, not the story's text.
+  { id:'nain-avide', emoji:'⛏️', title:'Le nain avide', sub:'Words from the French Circle story', drip:0, sections:[
+    { t:'Début de l\'histoire', items:[
+      ["creuser","to dig","Se creuser la tête = to rack your brain.","Il faut creuser un trou pour planter cet arbre.","You have to dig a hole to plant this tree."],
+      ["un outil","a tool","The l is silent: « ou-ti ». Une boîte à outils = a toolbox.","Range tes outils avant de partir.","Put your tools away before you leave."],
+      ["une pioche","a pickaxe","Also the draw pile in card games. Piocher = to draw a card.","Il casse le vieux ciment avec une pioche.","He's breaking up the old cement with a pickaxe."],
+      ["une mine","a mine","Also the way someone looks: avoir bonne mine = to look well.","Cette mine est fermée depuis cinquante ans.","This mine has been closed for fifty years."],
+      ["une roche","a rock; rock","The material or a large mass. Un rocher = a boulder; une pierre = a stone.","La roche est trop dure, on n'avance pas.","The rock is too hard, we're not getting anywhere."],
+      ["une pierre précieuse","a gemstone","Une pierre alone = a stone.","Le rubis est une pierre précieuse.","Ruby is a gemstone."],
+      ["la poussière","dust","Faire la poussière = to do the dusting.","Après les travaux, il y a de la poussière partout.","After the building work, there's dust everywhere."],
+      ["un éboulement","a rockfall; a cave-in","From s'ébouler = to crumble, to collapse.","La route est fermée à cause d'un éboulement.","The road is closed because of a rockfall."],
+      ["les profondeurs (f.)","the depths","From profond / profonde = deep. La profondeur = depth.","Ce poisson vit dans les profondeurs de l'océan.","This fish lives in the depths of the ocean."],
+      ["un nain / une naine","a dwarf","Un nain de jardin = a garden gnome.","Blanche-Neige habite avec sept nains.","Snow White lives with seven dwarfs."],
+      ["avide","greedy; eager","Avide de + noun: avide d'argent, avide de nouveautés. Greedy for food is gourmand.","C'est un homme avide de pouvoir.","He's a man greedy for power."],
+      ["malchanceux / malchanceuse","unlucky","From la malchance = bad luck. The opposite is chanceux / chanceuse.","Je suis malchanceux aux cartes.","I'm unlucky at cards."],
+      ["sombre","dark; gloomy","Il fait sombre = it's dark (in here, outside).","Ce couloir est trop sombre, il faut une lampe.","This hallway is too dark, it needs a lamp."],
+      ["pauvre","poor","Before the noun = unfortunate: le pauvre homme ! After it = without money: un homme pauvre.","Le pauvre, il a raté son train !","Poor thing, he missed his train!"],
+      ["fracasser","to smash","Stronger than casser. Un fracas = a crash, a loud smashing noise.","La tempête a fracassé le bateau contre les rochers.","The storm smashed the boat against the rocks."],
+      ["revendre","to resell; to sell on","Conjugates like vendre: je revends, j'ai revendu.","Il achète de vieux meubles et les revend plus cher.","He buys old furniture and sells it on for more."],
+      ["survivre","to survive","Like vivre: je survis, j'ai survécu. Survivre à = to survive something.","Mes tomates n'ont pas survécu au gel.","My tomatoes didn't survive the frost."],
+      ["éviter","to avoid","Éviter de + infinitive = to avoid doing something.","J'évite de conduire dans Paris.","I avoid driving in Paris."],
+      ["réfléchir à","to think about; to think over","A finir-type verb: nous réfléchissons. Stronger than penser: you're working something out.","Je vais réfléchir à votre proposition.","I'll think over your proposal."],
+      ["la meilleure façon de","the best way to","Followed by an infinitive. La meilleure manière de means the same.","La meilleure façon d'apprendre, c'est de parler.","The best way to learn is to speak."],
+      ["sans relâche","relentlessly; without letting up","A little literary. In everyday speech, sans arrêt.","Ils ont travaillé sans relâche pour finir à temps.","They worked relentlessly to finish on time."],
+      ["ne… ni… ni…","neither… nor…","Ne goes before the verb and ni before each item, with no pas.","Il n'est ni grand ni petit.","He's neither tall nor short."],
+      ["ne… que","only","Not a real negative: que goes right before what you're limiting.","Je n'ai que dix euros sur moi.","I only have ten euros on me."],
+      ["en plus","on top of that; what's more","Adds one more point. Here the s is usually pronounced: « plusse ».","Il fait froid, et en plus il pleut.","It's cold, and on top of that it's raining."],
+    ]},
+  ]},
   // Words saved from speaking sessions. drip:0 → "Add all" puts them in Mes expressions today.
   // Items: [french, english, note, example, example in English]
   { id:'seance', emoji:'🎙', title:'Mots de séance', sub:'Words from your speaking sessions to work on', drip:0, sections:[
