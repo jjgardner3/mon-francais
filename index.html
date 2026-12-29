@@ -2106,10 +2106,19 @@ function vxSpeak(i, btn) {
 // ── Ask about this word (vocab cards) ─────────────────────────────
 // A small question box under a revealed vocab card: "could I also use malgré?"
 // Answers are kept per card while you stay on it; follow-ups see the earlier Q&A.
+// "🧩 Explain the grammar" asks for a piece-by-piece breakdown of the phrase in one tap.
+const VW_GRAMMAR_Q = 'Explain the grammar';
+function vwIsPhrase(w) {
+  if (/^(expression|sentence|phrase)$/i.test(w.type || '')) return true;
+  return String(w.french || '').trim().replace(/^(le|la|les|un|une|des|du|se)\s+|^(l|s)['’]/i, '').split(/\s+/).length > 1;
+}
+function vwPartsHTML(parts) {
+  return (parts || []).length ? `<div style="margin-top:9px;border-left:2px solid var(--purple);padding-left:10px">${parts.map(x => `<div style="margin:5px 0;font-size:12px;color:var(--text2);line-height:1.5"><span style="font-size:14px;color:var(--green);font-family:'Playfair Display',serif;font-style:italic">${tbEsc(x.fr)}</span> — ${vwAskFmt(x.role)}</div>`).join('')}</div>` : '';
+}
 let vwAsk = { id: null, draft: '', loading: false, error: '', items: [] };
 let vwAskWord = null;
 function vwAskFmt(s) {
-  return tbEsc(s).replace(/\*([^*]+)\*/g, '<em style="color:var(--green);font-family:\'Playfair Display\',serif">$1</em>').replace(/\n/g, '<br>');
+  return tbEsc(s).replace(/\*\*(.+?)\*\*(?!\*)/g, '<b>$1</b>').replace(/\*([^*]+)\*/g, '<em style="color:var(--green);font-family:\'Playfair Display\',serif">$1</em>').replace(/\n/g, '<br>');
 }
 function vwAskHTML(w) {
   if (!w) return '';
@@ -2121,6 +2130,7 @@ function vwAskHTML(w) {
       <div style="font-size:12px;color:var(--text3);font-style:italic;margin-bottom:5px">“${tbEsc(it.q)}”</div>
       ${badge[it.verdict] ? `<span style="font-size:10px;font-weight:600;letter-spacing:.05em;color:${badge[it.verdict][1]};border:1px solid ${badge[it.verdict][1]};border-radius:10px;padding:1px 8px;margin-right:6px">${badge[it.verdict][0]}</span>` : ''}
       <span style="font-size:13px;color:var(--text2);line-height:1.6">${vwAskFmt(it.answer)}</span>
+      ${vwPartsHTML(it.parts)}
       ${(it.examples || []).map((x, j) => `<div style="display:flex;gap:8px;align-items:flex-start;margin-top:7px">
         <button class="btn" style="font-size:11px;padding:2px 7px;flex-shrink:0" onclick="vwAskSpeak(${i},${j},this)">🔊</button>
         <div><div style="font-size:14px;color:var(--blue);font-family:'Playfair Display',serif;font-style:italic">${tbEsc(x.fr)}</div>
@@ -2133,11 +2143,12 @@ function vwAskHTML(w) {
     </div>`).join('');
   return `<div id="vwAsk" onclick="event.stopPropagation()" style="margin-top:12px;background:var(--surface2);border:1px solid var(--border);border-radius:var(--radius-sm);padding:10px 12px">
     <div style="display:flex;gap:8px">
-      <input id="vwAskInput" type="text" value="${tbEsc(vwAsk.draft)}" placeholder="Ask about this word… e.g. could I also use…?" autocomplete="off"
+      <input id="vwAskInput" type="text" value="${tbEsc(vwAsk.draft)}" placeholder="${vwIsPhrase(w) ? 'Ask about the grammar or wording… e.g. why “de” here?' : 'Ask about this word or its grammar… e.g. could I also use…?'}" autocomplete="off"
         style="flex:1;min-width:0;background:var(--surface);border:1px solid var(--border);border-radius:8px;padding:8px 12px;color:var(--text);font-size:13px;font-family:Inter,sans-serif;outline:none"
         oninput="vwAsk.draft=this.value" onkeydown="event.stopPropagation();if(event.key==='Enter'){event.preventDefault();vwAskSubmit()}" ${vwAsk.loading ? 'disabled' : ''}>
       <button class="btn" style="white-space:nowrap;font-size:12px;color:var(--purple);border-color:var(--purple)" onclick="vwAskSubmit()" ${vwAsk.loading ? 'disabled' : ''}>💬 Ask</button>
     </div>
+    ${vwAsk.items.some(it => it.q === VW_GRAMMAR_Q) ? '' : `<button class="btn" style="font-size:12px;margin-top:8px;color:var(--green);border-color:var(--green)" onclick="vwAskSubmit(VW_GRAMMAR_Q)" ${vwAsk.loading ? 'disabled' : ''}>🧩 ${VW_GRAMMAR_Q}</button>`}
     ${vwAsk.loading ? `<div style="display:flex;align-items:center;gap:8px;color:var(--text3);font-size:12px;margin-top:10px"><div class="spinner" style="width:14px;height:14px"></div>Thinking…</div>` : ''}
     ${vwAsk.error ? `<div style="color:var(--coral);font-size:12px;margin-top:8px">${tbEsc(vwAsk.error)}</div>` : ''}
     ${items ? `<div style="margin-top:8px">${items}</div>` : ''}
@@ -2149,46 +2160,54 @@ function vwAskRefresh(focus) {
   el.outerHTML = vwAskHTML(vwAskWord);
   if (focus) { const inp = document.getElementById('vwAskInput'); if (inp) inp.focus(); }
 }
-async function vwAskSubmit() {
+async function vwAskSubmit(preset) {
   const w = vwAskWord;
   const inp = document.getElementById('vwAskInput');
-  const q = ((inp && inp.value) || vwAsk.draft || '').trim();
+  const typed = ((inp && inp.value) || vwAsk.draft || '').trim();
+  const q = preset || typed;
   if (!w || !q || vwAsk.loading) return;
   const id = w.id;
-  vwAsk.draft = q; vwAsk.loading = true; vwAsk.error = '';
+  const shown = vxList(w).map(x => x.fr).filter(Boolean);
+  vwAsk.draft = typed; vwAsk.loading = true; vwAsk.error = '';
   vwAskRefresh();
   const prior = vwAsk.items.slice(-3).map(it => `Q: ${it.q}\nA: ${it.answer}`).join('\n\n');
   const prompt = `You are a friendly, precise French tutor. An intermediate adult learner (English speaker, spends a lot of time in Paris) is drilling vocabulary and has a question about the card in front of them.
 
 The card:
 French: ${w.french}
-English: ${w.english || '—'}${w.type ? `\nType: ${w.type}` : ''}${w.example ? `\nExample: ${w.example}` : ''}${w.exampleEn ? `\nExample (English): ${w.exampleEn}` : ''}${w.note ? `\nNote: ${w.note}` : ''}
+English: ${w.english || '—'}${w.type ? `\nType: ${w.type}` : ''}${w.example ? `\nExample: ${w.example}` : ''}${w.exampleEn ? `\nExample (English): ${w.exampleEn}` : ''}${w.note ? `\nNote: ${w.note}` : ''}${shown.length ? `\nOther examples on screen:\n${shown.map(s => '- ' + s).join('\n')}` : ''}
 ${prior ? `\nEarlier questions about this card:\n${prior}\n` : ''}
 Their question: "${q}"
 
 Answer practically. If they ask whether another word or phrase could be used instead, say whether it works in this card's sense and example, and explain the real difference: meaning, register (formal / written / everyday / spoken / familiar), grammar it takes (e.g. "malgré + noun" vs "bien que + subjunctive"), and anything a native speaker would notice. Do not invent nuances; if two words are interchangeable, say so.
 
+If they ask about grammar, explain why the French is built this way, not just what it means: the tense or mood and what triggers it, agreement, pronouns and where they go, prepositions and articles, word order, and any difference from English that trips people up. Name the rule in plain words so they can reuse it. Only cover what is really in the French; if it is a fixed idiom, say so.${preset === VW_GRAMMAR_Q ? `
+This time, explain the grammar of "${w.french}" itself. Lead with the one point most worth learning.` : ''}
+
 Reply with JSON only, no prose around it:
 {"verdict":"yes" | "sometimes" | "no" | "info",
  "answer":"2-4 short sentences in plain English. Put French words in *asterisks*.",
+ "parts":[{"fr":"a piece of the French, exactly as written","role":"what it is and why it has this form, under 15 words"}],
  "examples":[{"fr":"a natural French sentence","en":"its English"}],
  "alternatives":[{"french":"word or expression","english":"short meaning"}]}
 
 verdict: "yes" if their alternative works here, "sometimes" if only in some contexts or registers, "no" if it does not fit, "info" if the question isn't a yes/no about an alternative.
-examples: 1 to 3 everyday sentences. Always include at least one that uses the card's expression itself; if they asked about an alternative, add one with the alternative so the difference is clear.
-alternatives: the word(s) they asked about plus at most one other genuinely useful synonym, base form, 0 to 3 items; leave out the card word itself.`;
+parts: for grammar questions only, 1 to 6 pieces in order, covering what matters to the question; otherwise [].
+examples: 1 to 3 everyday sentences. For a grammar question, reuse the same structure with different words. Otherwise include at least one that uses the card's expression itself; if they asked about an alternative, add one with the alternative so the difference is clear.
+alternatives: the word(s) they asked about plus at most one other genuinely useful synonym, base form, 0 to 3 items; leave out the card word itself. For a grammar question, use [].`;
   try {
-    const text = await parlerCallAI(prompt, 700);
+    const text = await parlerCallAI(prompt, 1200);
     let r;
     try { r = parlerParseJSON(text, '{', '}'); } catch { r = { verdict: 'info', answer: text, examples: [], alternatives: [] }; }
     const self = pkKey(w.french);
     const item = {
       q, verdict: String(r.verdict || 'info').toLowerCase(), answer: String(r.answer || '').trim() || 'No answer — try asking another way.',
+      parts: (Array.isArray(r.parts) ? r.parts : []).filter(x => x && x.fr && x.role).slice(0, 6).map(x => ({ fr: String(x.fr), role: String(x.role) })),
       examples: (Array.isArray(r.examples) ? r.examples : []).filter(x => x && x.fr).slice(0, 3).map(x => ({ fr: String(x.fr), en: String(x.en || '') })),
       alternatives: (Array.isArray(r.alternatives) ? r.alternatives : []).filter(a => a && a.french && pkKey(a.french) !== self).slice(0, 3).map(a => ({ french: String(a.french), english: String(a.english || '') })),
     };
     if (vwAsk.id !== id) return; // moved to another card meanwhile
-    vwAsk.items.push(item); vwAsk.draft = ''; vwAsk.loading = false;
+    vwAsk.items.push(item); vwAsk.draft = preset ? typed : ''; vwAsk.loading = false;
   } catch (e) {
     if (vwAsk.id !== id) return;
     vwAsk.loading = false; vwAsk.error = 'Couldn’t get an answer — try again.';
@@ -2206,7 +2225,7 @@ function vwAskAddAlt(i, j, btn) {
 function vwAskSaveNote(i, btn) {
   const it = vwAsk.items[i]; const w = vwAskWord; if (!it || !w) return;
   const ex = (it.examples || []).map(x => `<br><em style="color:var(--green)">${tbEsc(x.fr)}</em>${x.en ? ` — ${tbEsc(x.en)}` : ''}`).join('');
-  saveNoteBtn(btn, { topic: `Vocabulaire · ${w.french}`, question: it.q, exp: vwAskFmt(it.answer) + ex });
+  saveNoteBtn(btn, { topic: `Vocabulaire · ${w.french}`, question: it.q, exp: vwAskFmt(it.answer) + (it.parts || []).map(x => `<br><b>${tbEsc(x.fr)}</b> — ${vwAskFmt(x.role)}`).join('') + ex });
 }
 
 function renderThemeBrowse() {
