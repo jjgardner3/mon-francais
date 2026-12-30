@@ -8326,7 +8326,9 @@ async function parlerFindCorrections(transcript, promptText, onPart) {
   const topic = promptText ? ` They were answering this prompt: "${promptText}".` : '';
   const merged = () => {
     const ok = results.filter(Boolean);
-    return { corrections: ok.flatMap(x => x.corrections || []), stuck: ok.flatMap(x => x.stuck || []), good: ok.flatMap(x => x.good || []).filter(Boolean).slice(0, 6) };
+    // Not a correction if what they said is one of the right answers
+    const real = c => c && c.said && c.better && !String(c.better).split(' / ').some(a => prNorm(a) === prNorm(c.said));
+    return { corrections: ok.flatMap(x => x.corrections || []).filter(real), stuck: ok.flatMap(x => x.stuck || []), good: ok.flatMap(x => x.good || []).filter(Boolean).slice(0, 6) };
   };
   let done = 0;
   onPart(0, segs.length, merged());
@@ -8338,7 +8340,7 @@ Go through it in order and find every place where a native speaker would say it 
 - grammar: agreement, gender, tense or mood choice, prepositions, articles, pronouns, word order, negation
 - vocabulary, anglicisms and false friends
 - phrasing that is understandable but not how a French person would put it
-Skip pure hesitations, false starts the speaker fixed themselves, and tiny style preferences. Relaxed spoken French (on, dropping "ne") is fine — don't correct it.
+Skip pure hesitations, false starts the speaker fixed themselves, and tiny style preferences. Relaxed spoken French (on, dropping "ne") is fine — don't correct it. If what they said is correct French that a native speaker could say, leave it out, even if another word would be more elegant.
 If something looks like the speech-to-text mis-hearing a correct phrase rather than the speaker's own mistake (a sound-alike word that makes no sense), set "misheard": true — it may point to a pronunciation issue.
 Wherever the speaker switched to English or was clearly searching for a word, add an entry to "stuck".
 
@@ -8349,7 +8351,7 @@ Respond ONLY with valid JSON, no markdown:
 {"corrections":[{"said":"the exact words from the transcript — a short excerpt, just enough for context","better":"how a native speaker would say it","english":"English meaning of the corrected version","why":"one short explanation in English, max 20 words","kind":"article|gender|agreement|tense|preposition|pronoun|word order|vocab|anglicism|phrasing|grammar","misheard":false}],"stuck":[{"input":"what they said or tried (incl. English)","french":"natural French (nouns with article, verbs in the infinitive)","english":"meaning","type":"noun|verb|adjective|adverb|expression|sentence","example":"short natural French example sentence","note":"max 15 words, or empty"}],"good":["up to 2 exact phrases from this part they said well, or none"]}`;
     results[k] = parlerParseJSON(await parlerStreamAI(p, 4000), '{', '}');
     onPart(++done, segs.length, merged());
-  }), 3);
+  }), 4);
   return merged();
 }
 
@@ -8373,12 +8375,15 @@ MISTAKES FROM THE FIRST TAKE THAT THEY FIXED:
 ${fixed}
 ` : ''}
 - "overall": 2 honest, encouraging sentences in English${before ? ' comparing this take with the first' : ''}.
-- "right": 2–4 specific things they did right${before ? ' in this take, starting with what they fixed' : ''}: grammar, vocabulary or phrasing that was really correct, each with their own French words in « ». Never praise anything that is corrected above.
+- "right": 2–4 specific things they did right${before ? ' in this take, starting with what they fixed' : ''}: grammar, vocabulary or phrasing that was really correct, each quoting their own words in « », copied exactly from what they said. Never quote or praise anything that is corrected above.
 - "focus": the most useful patterns to work on next (recurring or high-impact), up to 3, from the corrections above${before ? '. If one was already a point after the first take, say so in its detail' : ''}. Use an empty list if there is nothing to correct. In "title" and "detail" write plain text, no markdown.
 Respond ONLY with valid JSON, no markdown:
 {"overall":"…","right":["one short sentence in English, max 20 words"],"focus":[{"title":"short name of the pattern","detail":"1–2 sentences in English with a correct French example","nums":[numbers of the corrections above that show this pattern]}]}`;
   const r = parlerParseJSON(await parlerStreamAI(p, 1500), '{', '}');
-  return { overall: String(r.overall || ''), right: (r.right || []).filter(Boolean).map(String).slice(0, 4), focus: (r.focus || []).filter(f => f && f.title).slice(0, 3) };
+  // Praise only counts for words they really said, and said right
+  const spoken = ' ' + prNorm(transcript) + ' ', wrong = found.corrections.map(c => prNorm(c.said)).filter(Boolean);
+  const earned = x => [...x.matchAll(/«([^»]+)»/g)].every(m => { const q = prNorm(m[1]); return spoken.includes(' ' + q + ' ') && !wrong.some(w => (' ' + q + ' ').includes(' ' + w + ' ') || (q.includes(' ') && (' ' + w + ' ').includes(' ' + q + ' '))); });
+  return { overall: String(r.overall || ''), right: (r.right || []).filter(Boolean).map(String).filter(earned).slice(0, 4), focus: (r.focus || []).filter(f => f && f.title).slice(0, 3) };
 }
 
 async function parlerCorrect(fromEdit) {
@@ -9109,10 +9114,12 @@ CORRECTIONS (skip any that isn't in this transcript):
 ${list}
 
 Write the ${segs.length > 1 ? 'whole part' : 'whole talk'} out again as the same person saying it correctly.
-- Apply every correction and fix any other real mistakes. Where a correction offers a choice with "/", take the one that fits.
+- Apply every correction and fix any other real mistakes. Where a correction offers a choice with "/", take the one that fits. Fit each one into its sentence, so that the whole sentence is right.
+- If a correction is only a matter of style and their own words are already good French, keep their words.
+- When « on » means "we", make the past participle agree every time (on est arrivés).
 - Drop hesitations (euh, um), false starts and repeats. Put any English into natural French.
 - Go sentence by sentence and keep everything they said, in their order. Do not summarise, shorten, or leave anything out.
-- Keep THEIR ideas, level and voice: change only what needs changing, don't polish it into something they'd never say, and don't add ideas. Relaxed spoken French (on, no "ne") is fine.
+- Keep THEIR ideas, level and voice: change only what needs changing, don't polish it into something they'd never say, and don't add ideas. Relaxed spoken French is fine where they used it, but never make it more casual than they did: keep every "ne" they said.
 - Start a new paragraph where they move on to something else.
 Reply with the corrected French only: no title, no notes, no quotation marks around it.`;
     out[k] = (await parlerStreamAI(p, 3000)).replace(/^"""|"""$/g, '').trim();
@@ -9247,16 +9254,20 @@ ${found.map((c, i) => `${i + 1}. said "${c.said}" → should be "${c.better}"`).
 For each correction in list A whose idea comes up in the retelling, decide:
 - "fixed": the retelling now says that idea correctly (the corrected form or another correct way to say it). Never "fixed" if list B corrects the same words.
 - "repeated": that idea is still wrong on the same point. "b": the numbers in list B that are this same mistake.
-"heard": a short excerpt from the retelling showing it.
+"a": the "said" words of that list A correction, copied, so the numbers can't slip.
+"heard": a short excerpt copied word for word from the retelling, the words that show it. If you can't copy one, the correction didn't come up.
 Leave out every correction whose idea or phrase didn't come up.
 Respond ONLY with valid JSON, no markdown:
-{"items":[{"n":1,"status":"fixed|repeated","heard":"…","b":[]}]}`;
+{"items":[{"n":1,"a":"…","status":"fixed|repeated","heard":"…","b":[]}]}`;
   const s = parlerParseJSON(await parlerStreamAI(p, 4000), '{', '}');
+  const rows = (s.items || []).filter(Boolean), has = t => ' ' + prNorm(t) + ' ', all = has(transcript);
   return corr.map((c, i) => {
-    const r = (s.items || []).find(x => x && +x.n === i + 1) || {};
-    const status = ['fixed', 'repeated'].includes(r.status) ? r.status : 'skipped';
+    const r = rows.find(x => x.a && prNorm(x.a) === prNorm(c.said)) || rows.find(x => +x.n === i + 1 && !(x.a && corr.some(o => prNorm(o.said) === prNorm(x.a)))) || {};
+    // It has to be in the retelling, and it isn't fixed if a tutor corrected those very words
+    const h = has(r.heard), said = !!h.trim() && all.includes(h);
+    const status = !said || !['fixed', 'repeated'].includes(r.status) || (r.status === 'fixed' && found.some(f => has(f.said).trim() && (h.includes(has(f.said)) || has(f.said).includes(h)))) ? 'skipped' : r.status;
     if (status === 'repeated') (r.b || []).forEach(n => { const f = found[+n - 1]; if (f && !f.rep) f.rep = i + 1; });
-    return { said: c.said, better: c.better, english: c.english || '', why: c.why || '', status, heard: r.heard || '' };
+    return { said: c.said, better: c.better, english: c.english || '', why: c.why || '', status, heard: status === 'skipped' ? '' : r.heard };
   });
 }
 function parlerOpenTake(at) { if (parlerState.review) { parlerState.review.openTake = parlerState.review.openTake === at ? null : at; parlerRenderReview(); } }

@@ -27,3 +27,4 @@ async function ptRedo() {
   await parlerReviewTake(R, t); PT.log.redoDone = Math.round((performance.now() - t0) / 1000); ptShow();
 }
 document.body.insertAdjacentHTML('afterbegin', '<div style="position:relative;z-index:99;background:#333;color:#fff;font-size:11px;padding:60px 6px 6px"><button onclick="ptFirst()">PT first take</button> <button onclick="ptRedo()">PT redo</button> <span id="ptlog"></span></div>');
+document.documentElement.style.width='390px';document.body.style.maxWidth='390px';
