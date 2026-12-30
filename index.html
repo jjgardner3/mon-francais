@@ -8319,6 +8319,11 @@ async function parlerAnalyze(id) {
   }
 }
 
+// Does a phrase overlap words that were corrected?
+function parlerTouches(phrase, corrections) {
+  const p = ' ' + prNorm(phrase) + ' ';
+  return corrections.some(c => { const w = ' ' + prNorm(c.said) + ' '; return w.trim() && (p.includes(w) || (p.trim().includes(' ') && w.includes(p))); });
+}
 // Every correction in a talk, a part at a time so a long one never hits the time limit.
 // onPart(done, total, soFar) is called after each part.
 async function parlerFindCorrections(transcript, promptText, onPart) {
@@ -8328,7 +8333,8 @@ async function parlerFindCorrections(transcript, promptText, onPart) {
     const ok = results.filter(Boolean);
     // Not a correction if what they said is one of the right answers
     const real = c => c && c.said && c.better && !String(c.better).split(' / ').some(a => prNorm(a) === prNorm(c.said));
-    return { corrections: ok.flatMap(x => x.corrections || []).filter(real), stuck: ok.flatMap(x => x.stuck || []), good: ok.flatMap(x => x.good || []).filter(Boolean).slice(0, 6) };
+    const corrections = ok.flatMap(x => x.corrections || []).filter(real);
+    return { corrections, stuck: ok.flatMap(x => x.stuck || []), good: ok.flatMap(x => x.good || []).filter(g => g && !parlerTouches(g, corrections)).slice(0, 6) };
   };
   let done = 0;
   onPart(0, segs.length, merged());
@@ -8381,8 +8387,8 @@ Respond ONLY with valid JSON, no markdown:
 {"overall":"…","right":["one short sentence in English, max 20 words"],"focus":[{"title":"short name of the pattern","detail":"1–2 sentences in English with a correct French example","nums":[numbers of the corrections above that show this pattern]}]}`;
   const r = parlerParseJSON(await parlerStreamAI(p, 1500), '{', '}');
   // Praise only counts for words they really said, and said right
-  const spoken = ' ' + prNorm(transcript) + ' ', wrong = found.corrections.map(c => prNorm(c.said)).filter(Boolean);
-  const earned = x => [...x.matchAll(/«([^»]+)»/g)].every(m => { const q = prNorm(m[1]); return spoken.includes(' ' + q + ' ') && !wrong.some(w => (' ' + q + ' ').includes(' ' + w + ' ') || (q.includes(' ') && (' ' + w + ' ').includes(' ' + q + ' '))); });
+  const spoken = ' ' + prNorm(transcript) + ' ';
+  const earned = x => [...x.matchAll(/«([^»]+)»/g)].every(m => spoken.includes(' ' + prNorm(m[1]) + ' ') && !parlerTouches(m[1], found.corrections));
   return { overall: String(r.overall || ''), right: (r.right || []).filter(Boolean).map(String).filter(earned).slice(0, 4), focus: (r.focus || []).filter(f => f && f.title).slice(0, 3) };
 }
 
@@ -9114,7 +9120,7 @@ CORRECTIONS (skip any that isn't in this transcript):
 ${list}
 
 Write the ${segs.length > 1 ? 'whole part' : 'whole talk'} out again as the same person saying it correctly.
-- Apply every correction and fix any other real mistakes. Where a correction offers a choice with "/", take the one that fits. Fit each one into its sentence, so that the whole sentence is right.
+- Apply every correction. Then read each sentence again and fix any real mistake the tutor missed, above all a present tense in a story told in the past. Where a correction offers a choice with "/", take the one that fits. Fit each one into its sentence, so that the whole sentence is right: « il a eu un retard de dix minutes » becomes « il avait dix minutes de retard ».
 - If a correction is only a matter of style and their own words are already good French, keep their words.
 - When « on » means "we", make the past participle agree every time (on est arrivés).
 - Drop hesitations (euh, um), false starts and repeats. Put any English into natural French.
@@ -9265,7 +9271,7 @@ Respond ONLY with valid JSON, no markdown:
     const r = rows.find(x => x.a && prNorm(x.a) === prNorm(c.said)) || rows.find(x => +x.n === i + 1 && !(x.a && corr.some(o => prNorm(o.said) === prNorm(x.a)))) || {};
     // It has to be in the retelling, and it isn't fixed if a tutor corrected those very words
     const h = has(r.heard), said = !!h.trim() && all.includes(h);
-    const status = !said || !['fixed', 'repeated'].includes(r.status) || (r.status === 'fixed' && found.some(f => has(f.said).trim() && (h.includes(has(f.said)) || has(f.said).includes(h)))) ? 'skipped' : r.status;
+    const status = !said || !['fixed', 'repeated'].includes(r.status) || (r.status === 'fixed' && parlerTouches(r.heard, found)) ? 'skipped' : r.status;
     if (status === 'repeated') (r.b || []).forEach(n => { const f = found[+n - 1]; if (f && !f.rep) f.rep = i + 1; });
     return { said: c.said, better: c.better, english: c.english || '', why: c.why || '', status, heard: status === 'skipped' ? '' : r.heard };
   });
