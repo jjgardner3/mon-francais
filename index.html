@@ -6417,6 +6417,190 @@ function rtResults(againCall,againLabel,headline){
 // Browse any time; "+" sends a phrase to Mes expressions (English first, say it in French).
 // ═══════════════════════════════════════
 const PACKS = [
+  // Driving and the French driving test: the theory test (le code) first, then the road test, then daily driving.
+  // drip:5 + queue:true → adding several sections lines them up behind each other, still 5 a day.
+  // Test facts checked Dec 30, 2026 on service-public.gouv.fr and securite-routiere.gouv.fr; examples are our own, not test questions.
+  // Items: [french, english, note, example, example in English]
+  { id:'conduite', emoji:'🚗', title:'Conduite et permis', sub:'Driving and the French driving test', drip:5, queue:true, sections:[
+    { t:'Le code · Comprendre les questions', items:[
+      ["le code (de la route)","the highway code; the theory test","« Passer le code » = to take the theory test. 40 questions, and you need 35 right. A PIN or door code is un code, so context decides.","Je révise le code tous les matins avec mon café.","I study for the theory test every morning with my coffee."],
+      ["je peux… / je dois…","I can… / I must…","The questions put you behind the wheel, so they're often written with je. Read the verb first: peux = allowed, dois = required.","Ici, je peux tourner à gauche, mais je dois laisser passer le bus.","Here I can turn left, but I must let the bus go first."],
+      ["autorisé / interdit","allowed / forbidden","Interdit de + infinitive: interdit de stationner. Feminine: autorisée, interdite.","Le demi-tour est interdit sur cette avenue.","U-turns are forbidden on this avenue."],
+      ["obligatoire / conseillé","compulsory / recommended","A classic trap: conseillé is only advice, obligatoire is the law. Déconseillé = not advised.","Le gilet est obligatoire, la lampe de poche est seulement conseillée.","The vest is compulsory; the flashlight is only recommended."],
+      ["sauf","except","Often on the small plate under a sign: « sauf riverains » = except residents, « sauf vélos » = except bikes.","La rue est interdite, sauf aux riverains.","The street is closed to traffic, except for residents."],
+      ["en agglomération / hors agglomération","in a built-up area / outside built-up areas","Test language for en ville / à la campagne. You enter one at the sign with the town's name.","Hors agglomération, les cyclistes sont plus difficiles à voir la nuit.","Outside built-up areas, cyclists are harder to see at night."],
+      ["par temps de pluie","in rainy weather","Same pattern: par temps de brouillard (fog), par temps de neige. In conversation: quand il pleut.","Par temps de pluie, la route devient glissante.","In rainy weather, the road gets slippery."],
+      ["à l'approche de","when approaching; as you near","À l'approche d'un virage, d'une école, d'un carrefour. More formal than « en arrivant à ».","Je ralentis à l'approche d'une école.","I slow down as I approach a school."],
+      ["la chaussée","the roadway; the road surface","Only the part cars drive on. La route is the whole road. « Chaussée glissante » = slippery road.","Il y a des feuilles mortes sur la chaussée.","There are dead leaves on the road."],
+      ["la circulation","traffic","False friend: on the road it means traffic. Le trafic also works. Circuler = to drive around, to move.","Il y a beaucoup de circulation sur le périphérique ce soir.","There's a lot of traffic on the ring road tonight."],
+      ["franchir","to cross; to go over (a line, a limit)","You franchis a line or a bridge, and traverses a street or a town.","Attention, tu as franchi la ligne !","Careful, you crossed the line!"],
+      ["une question piège","a trick question","Un piège = a trap. Tomber dans le piège = to fall for it.","Relis bien, c'est une question piège.","Read it again carefully, it's a trick question."],
+    ]},
+    { t:'Le code · Priorités et panneaux', items:[
+      ["la priorité à droite","priority to the right; yield to the right","The big one for Americans. With no sign, light or officer, you yield to anyone coming from your right, even from a smaller street.","Ralentis, il y a une priorité à droite dans cette rue.","Slow down, you have to yield to the right on this street."],
+      ["céder le passage (à)","to yield; to give way (to)","The yield sign says « Cédez le passage ». Je cède, nous cédons.","Je cède le passage au tramway.","I yield to the tram."],
+      ["avoir la priorité","to have the right of way","Also être prioritaire. It's never absolute: you still slow down and check that they're letting you go.","C'est elle qui a la priorité, laisse-la passer.","She has the right of way, let her go."],
+      ["marquer l'arrêt","to come to a full stop","What you do au stop. Rolling through is « glisser un stop », and it fails the test.","Au stop, je marque l'arrêt et je regarde des deux côtés.","At the stop sign, I come to a full stop and look both ways."],
+      ["le feu (tricolore)","the traffic light","Plural les feux. Also means fire, and a car's lights are les feux too. Yellow is called orange: le feu passe à l'orange.","Tourne à gauche au prochain feu.","Turn left at the next light."],
+      ["un panneau","a road sign","Red triangle = danger, red circle = something forbidden, blue circle = something compulsory. Plural: des panneaux.","Je n'ai pas vu le panneau, il était caché par un arbre.","I didn't see the sign, it was hidden by a tree."],
+      ["un sens interdit","a no-entry street; a no-entry sign","The red disc with a white bar. Not the same as un sens unique, which you can drive down the right way.","Ne tourne pas là, c'est un sens interdit !","Don't turn there, it's no entry!"],
+      ["une rue à sens unique","a one-way street","Two-way = à double sens. Some one-way streets still let bikes come toward you.","Notre rue est à sens unique, il faut faire le tour.","Our street is one-way, you have to go around."],
+      ["un carrefour","an intersection","Yes, like the supermarket. The test also says une intersection.","Le carrefour est dangereux, on n'y voit rien.","The intersection is dangerous, you can't see anything."],
+      ["un carrefour à sens giratoire","a roundabout (with its own sign)","The test's name for the usual roundabout, announced by a sign with three circling arrows: cars already on it go first. A circle without that sign follows priorité à droite, like Place de l'Étoile. In conversation everyone says rond-point.","Au carrefour à sens giratoire, je cède le passage à gauche.","At the roundabout, I yield to the left."],
+      ["une ligne continue","a solid line","You may not cross it. The broken one is une ligne discontinue.","On ne double pas ici, c'est une ligne continue.","No passing here, it's a solid line."],
+      ["un passage piéton","a crosswalk","Yield to anyone on it, or clearly about to step onto it. Un piéton, une piétonne = a pedestrian.","Un monsieur attend au passage piéton, arrête-toi.","A man is waiting at the crosswalk, stop."],
+      ["une déviation","a detour (signposted)","False friend: not a moral deviation. Un détour is one you choose yourself.","La route est barrée, suivez la déviation.","The road is closed, follow the detour."],
+      ["un dos-d'âne","a speed bump","Literally a donkey's back. Also un ralentisseur. Doesn't change in the plural: des dos-d'âne.","Doucement, il y a un dos-d'âne devant l'école.","Easy, there's a speed bump in front of the school."],
+    ]},
+    { t:'Le code · Vitesse et sécurité', items:[
+      ["la limitation de vitesse","the speed limit","Usual maximums: 50 km/h in town, 80 on two-way roads with no divider, 130 on the autoroute, unless a sign says otherwise.","La limitation de vitesse change à l'entrée du village.","The speed limit changes as you enter the village."],
+      ["un excès de vitesse","speeding; a speeding offense","Être en excès de vitesse = to be speeding.","Il a perdu un point pour un petit excès de vitesse.","He lost a point for driving slightly over the limit."],
+      ["un radar","a speed camera","False friend: une caméra films, un radar catches you.","Il y a un radar juste après le pont.","There's a speed camera right after the bridge."],
+      ["la distance de sécurité","the safe following distance","At least two seconds behind the car in front.","Tu es trop près, garde tes distances de sécurité.","You're too close, keep a safe distance."],
+      ["le temps de réaction","reaction time","Stopping distance (la distance d'arrêt) = reaction distance + braking distance (la distance de freinage).","La fatigue augmente le temps de réaction.","Tiredness makes reaction time longer."],
+      ["un angle mort","a blind spot","Literally a dead angle. Big blind spots are why trucks carry the sticker « Attention, angles morts ».","Tourne la tête pour contrôler l'angle mort.","Turn your head to check the blind spot."],
+      ["éblouir","to dazzle; to blind (with light)","Je suis ébloui = I'm being blinded. Works for beauty too: éblouissant = dazzling.","Les phares de l'autre voiture m'éblouissent.","The other car's headlights are blinding me."],
+      ["l'aquaplanage (m.)","hydroplaning; aquaplaning","When the tires float on water. Glisser = to slip, to skid.","Avec des pneus usés, le risque d'aquaplanage est plus grand.","With worn tires, the risk of hydroplaning is higher."],
+      ["le taux d'alcool","the alcohol level","Under 0.5 g per liter of blood. With a new license (permis probatoire), under 0.2, so in practice not even one glass.","La police a contrôlé son taux d'alcool.","The police checked his alcohol level."],
+      ["la somnolence","drowsiness","Avoir un coup de barre = to feel suddenly wiped out (casual). Take a break: faire une pause.","La somnolence est un vrai danger sur l'autoroute.","Drowsiness is a real danger on the highway."],
+      ["attacher sa ceinture","to fasten your seat belt","La ceinture (de sécurité) is also the belt on your pants. Compulsory in the front and the back.","Attachez vos ceintures, on y va !","Fasten your seat belts, off we go!"],
+      ["une zone de rencontre","a shared zone (pedestrians first)","Not a dating spot! 20 km/h, and people on foot have priority over cars, even in the middle of the street.","C'est une zone de rencontre, les piétons marchent au milieu.","It's a shared zone, people walk in the middle."],
+    ]},
+    { t:'La route et ses usagers', items:[
+      ["une voie","a lane; a track","La voie de gauche, la voie de droite. In conversation, also une file. Careful: une voix (a voice) sounds the same.","Reste sur la voie de droite.","Stay in the right lane."],
+      ["la voie d'insertion","the merging lane; the on-ramp lane","Also voie d'accélération. You speed up to match traffic, and you yield at the end of it.","J'accélère sur la voie d'insertion.","I speed up in the merging lane."],
+      ["s'insérer","to merge","S'insérer dans la circulation = to merge into traffic.","Mets ton clignotant avant de t'insérer.","Put your turn signal on before you merge."],
+      ["la bande d'arrêt d'urgence","the emergency lane; the hard shoulder","La BAU for short. Breakdowns and emergencies only. Driving on it is an automatic fail.","On s'est arrêtés sur la bande d'arrêt d'urgence à cause d'une fumée bizarre.","We stopped in the emergency lane because of some strange smoke."],
+      ["une bretelle","a ramp (highway)","Bretelle d'accès = on-ramp, bretelle de sortie = off-ramp. Des bretelles are also suspenders.","Prends la bretelle de sortie, on arrive.","Take the off-ramp, we're nearly there."],
+      ["un péage","a toll; a toll booth","Prendre un ticket, payer au péage.","Prépare ta carte, le péage est dans deux kilomètres.","Get your card ready, the toll is in two kilometers."],
+      ["un virage","a bend; a curve","Prendre un virage = to take a bend. For turning onto a street, say tourner.","La route des vignes est pleine de virages.","The road through the vineyards is full of bends."],
+      ["le trottoir","the sidewalk","Parking on it is not allowed.","La voiture bloque tout le trottoir.","The car is blocking the whole sidewalk."],
+      ["l'accotement (m.)","the shoulder (roadside)","The strip along the edge of the road. In conversation, le bas-côté.","Le vélo est resté sur l'accotement.","The bike was left on the shoulder."],
+      ["un usager","a road user","Everyone on the road, including on foot. Les usagers vulnérables = pedestrians, cyclists, scooters. The word also covers people using a service.","Il faut partager la route avec les autres usagers.","You have to share the road with other users."],
+      ["dépasser / doubler","to pass; to overtake","Dépasser is the test's word, doubler the everyday one. Leave a cyclist at least 1 m in town and 1.50 m outside.","Attends la ligne droite pour dépasser ce cycliste.","Wait for the straight stretch to pass that cyclist."],
+      ["un poids lourd","a truck; a heavy goods vehicle","Un camion in conversation. Un routier = a truck driver.","On est coincés derrière un poids lourd.","We're stuck behind a truck."],
+      ["un deux-roues","a two-wheeler (bike, scooter, motorcycle)","Always with an s, even for one. Un motard = a motorcyclist, sometimes a motorcycle cop.","Regarde bien avant d'ouvrir la portière, un deux-roues peut arriver.","Look carefully before you open the door, a two-wheeler might be coming."],
+    ]},
+    { t:'La voiture et ses commandes', items:[
+      ["le volant","the steering wheel","Au volant = behind the wheel. Prendre le volant = to take the wheel.","Garde les deux mains sur le volant.","Keep both hands on the wheel."],
+      ["le rétroviseur","the mirror (rear-view or side)","Everyone says le rétro. Le rétro intérieur, les rétros extérieurs.","Règle ton rétroviseur avant de partir.","Adjust your mirror before you set off."],
+      ["le clignotant","the turn signal; the blinker","Mettre son clignotant = to signal. From clignoter, to blink.","Tu as oublié de mettre ton clignotant.","You forgot to put your turn signal on."],
+      ["l'embrayage (m.)","the clutch","Embrayer = to let the clutch out, débrayer = to press it in. Le point de patinage = the biting point.","Relâche l'embrayage tout doucement.","Let the clutch out very gently."],
+      ["l'accélérateur (m.)","the gas pedal; the accelerator","The three pedals: l'embrayage, le frein, l'accélérateur.","Appuie un peu plus sur l'accélérateur.","Press the gas pedal a little more."],
+      ["freiner","to brake","Le frein = the brake. Le frein à main = the hand brake. Freiner brusquement = to slam on the brakes.","Freine plus tôt, tu arrives trop vite.","Brake earlier, you're coming in too fast."],
+      ["la boîte de vitesses","the gearbox; the transmission","Manuelle or automatique. If you learn and pass in an automatic, the license covers automatics only until you take a 7-hour course.","Je préfère une boîte de vitesses automatique en ville.","I prefer an automatic transmission in town."],
+      ["passer la seconde","to shift into second","La première, la seconde, la troisième… Shift up = passer la vitesse supérieure, shift down = rétrograder.","Passe la seconde, le moteur fait trop de bruit.","Shift into second, the engine's too loud."],
+      ["caler","to stall","J'ai calé = I stalled. Restart calmly; it happens to everyone.","J'ai calé au feu, tout le monde klaxonnait.","I stalled at the light and everybody was honking."],
+      ["le tableau de bord","the dashboard","Le compteur = the speedometer or odometer.","Un petit symbole orange s'est allumé sur le tableau de bord.","A little orange symbol lit up on the dashboard."],
+      ["klaxonner","to honk","Le klaxon in conversation, l'avertisseur sonore in the test.","Ne klaxonne pas, il cherche une place.","Don't honk, he's looking for a spot."],
+      ["le coffre / le capot","the trunk / the hood","The trunk is behind, the hood is in front. Capot has a silent t. Un coffre is also a chest or a safe.","Les valises sont dans le coffre, le moteur est sous le capot.","The suitcases are in the trunk, the engine is under the hood."],
+      ["le régulateur de vitesse","cruise control","It holds a speed. Le limiteur de vitesse only stops you from going above one.","Sur l'autoroute, je mets le régulateur de vitesse.","On the highway, I put cruise control on."],
+    ]},
+    { t:"L'examen · Les vérifications", items:[
+      ["une vérification","a check","On the road test you get one check on the car, one road-safety question and one first-aid question. Each is worth a point.","L'inspectrice m'a demandé une vérification à l'extérieur.","The examiner asked me for a check outside the car."],
+      ["Montrez-moi la commande de…","Show me the control for…","La commande = the switch or lever. In a restaurant it's your order.","Montrez-moi la commande de réglage des phares.","Show me the control that adjusts the headlights."],
+      ["les feux de croisement","low beams; dipped headlights","Your normal night lights. Croiser = to pass someone coming the other way. In conversation, les codes.","Allume tes feux de croisement, il commence à faire sombre.","Turn on your low beams, it's getting dark."],
+      ["les feux de route","high beams","For dark roads with nobody in front of you. In conversation, les pleins phares.","Passe en feux de croisement, tes feux de route éblouissent les autres.","Switch to low beams, your high beams are blinding the others."],
+      ["les feux de détresse","hazard lights","La détresse = distress. In conversation, les warnings, said the French way: « ouar-ningue ».","Mets les feux de détresse, on est en panne.","Put the hazard lights on, we've broken down."],
+      ["les feux de brouillard","fog lights","Le brouillard = fog. The rear ones are not for rain: they'd blind the person behind.","Avec ce brouillard, allume les feux de brouillard.","With this fog, turn on the fog lights."],
+      ["un voyant","a warning light; an indicator light","On the dashboard: le voyant d'huile, de batterie, de température. Une voyante is a fortune-teller.","Le voyant d'huile est rouge, arrête-toi vite.","The oil light is red, stop quickly."],
+      ["vérifier le niveau d'huile","to check the oil level","Same with le niveau de liquide de frein (brake fluid), de liquide de refroidissement (coolant) and de lave-glace (washer fluid).","Je vérifie le niveau d'huile avant chaque long trajet.","I check the oil level before every long trip."],
+      ["la pression des pneus","tire pressure","Un pneu, des pneus. Say the p: « p-neu ». Gonfler = to inflate.","La pression des pneus est indiquée dans la portière.","The tire pressure is shown inside the door."],
+      ["les essuie-glaces (m.)","windshield wipers","One is un essuie-glace. Le balai d'essuie-glace = the wiper blade (un balai is a broom).","Mets les essuie-glaces, je ne vois plus rien.","Put the wipers on, I can't see a thing."],
+      ["désembuer le pare-brise","to clear the fog off the windshield","La buée = fog on glass. For ice, dégivrer. The back window is la lunette arrière.","Je mets l'air chaud pour désembuer le pare-brise.","I turn on the hot air to clear the windshield."],
+      ["l'appuie-tête (m.)","the headrest","You set its height before you drive off, with the seat, the mirrors and the belt.","Ton appuie-tête est trop bas.","Your headrest is too low."],
+      ["la boîte à gants","the glove compartment","Where the papers usually live.","Les papiers sont dans la boîte à gants.","The papers are in the glove compartment."],
+    ]},
+    { t:"L'examen · Ce que dit l'inspecteur", items:[
+      ["Installez-vous et faites vos réglages.","Get settled and make your adjustments.","The start of the road test: seat, headrest, mirrors, seat belt. The examiner says vous; an instructor may say tu: installe-toi, fais tes réglages.","— Installez-vous et faites vos réglages. — D'accord, je commence par le siège.","— Get settled and make your adjustments. — All right, I'll start with the seat."],
+      ["Vous pouvez démarrer quand vous êtes prêt.","You can start when you're ready.","Démarrer = to start the car or pull away. To a woman: prête. Tu: tu peux démarrer.","Prenez votre temps. Vous pouvez démarrer quand vous êtes prêt.","Take your time. You can start when you're ready."],
+      ["Continuez tout droit.","Keep going straight.","The trap: tout droit (straight, silent t at the end) and à droite (right, you hear the t). Not sure? « Pardon, tout droit ou à droite ? »","Au feu, continuez tout droit.","At the light, keep going straight."],
+      ["Vous prendrez la prochaine à droite.","Take the next right.","Directions often come in the future tense: vous prendrez, vous tournerez. It's still an instruction. Tu: tu prendras.","Après la boulangerie, vous prendrez la prochaine à droite.","After the bakery, take the next right."],
+      ["Au rond-point, prenez la deuxième sortie.","At the roundabout, take the second exit.","La première, la deuxième, la troisième sortie. Tu: prends.","Au rond-point, prenez la deuxième sortie, vers la gare.","At the roundabout, take the second exit, toward the station."],
+      ["Suivez la direction de Beaune.","Follow the signs for Beaune.","Any town can go here. La direction = where the signs point.","Suivez la direction de Beaune jusqu'au prochain village.","Follow the signs for Beaune as far as the next village."],
+      ["Mettez-vous sur la voie de gauche.","Get into the left lane.","Also « changez de voie » or « changez de file ». Tu: mets-toi.","Mettez-vous sur la voie de gauche, on va tourner bientôt.","Get into the left lane, we'll be turning soon."],
+      ["Rangez-vous sur la droite.","Pull over to the right.","Se ranger = to pull over. Ranger = to tidy up. Tu: range-toi.","Rangez-vous sur la droite, juste après l'abribus.","Pull over to the right, just after the bus shelter."],
+      ["Garez-vous dès que possible.","Park as soon as you can.","Dès que possible means when it's safe and legal, not this second. You choose the spot. Tu: gare-toi.","Garez-vous dès que possible, on va faire une vérification.","Park as soon as you can, we're going to do a check."],
+      ["Faites demi-tour.","Turn around; make a U-turn.","One of the possible reversing maneuvers. Tu: fais demi-tour.","La rue est barrée. Faites demi-tour, s'il vous plaît.","The street is closed. Turn around, please."],
+      ["Coupez le moteur.","Turn off the engine.","Couper = to cut. Couper le contact = to switch off the ignition. Tu: coupe.","Voilà, c'est terminé. Coupez le moteur.","There, we're done. Turn off the engine."],
+      ["la conduite en autonomie","driving on your own, with no directions","For about five minutes the examiner stops guiding you: you follow signs to a place they name.","Pendant la conduite en autonomie, je suis les panneaux jusqu'à la gare.","During the independent driving, I follow the signs to the station."],
+      ["Pardon, vous pouvez répéter l'indication ?","Sorry, could you repeat the direction?","Une indication = a direction or instruction. Asking calmly is better than guessing.","Pardon, vous pouvez répéter l'indication ? Je n'ai pas bien entendu.","Sorry, could you repeat the direction? I didn't quite hear."],
+    ]},
+    { t:"L'examen · Les manœuvres", items:[
+      ["une marche arrière","reverse; backing up","Faire (une) marche arrière = to back up. Also reculer. Passer la marche arrière = to put it in reverse.","Regarde derrière toi pendant la marche arrière.","Look behind you while you're backing up."],
+      ["se garer","to park","Everyday word. Signs and the test say stationner. False friend: le parking is the parking lot, not the act.","J'ai mis vingt minutes à me garer.","It took me twenty minutes to park."],
+      ["faire un créneau","to parallel park","Un créneau is also a time slot, like at the doctor's.","À Paris, il faut savoir faire un créneau.","In Paris, you have to know how to parallel park."],
+      ["se garer en bataille","to park straight in (at 90°)","Rows side by side, like at a supermarket. En épi = at an angle.","Ici, on se gare en bataille, c'est plus facile.","Here you park straight in, it's easier."],
+      ["s'arrêter avec précision","to stop at an exact point","One of the two required maneuvers: you brake and stop right at a given marker. The other one is in reverse.","L'inspecteur m'a demandé de m'arrêter avec précision devant le poteau.","The examiner asked me to stop exactly at the post."],
+      ["contrôler","to check","False friend: usually to check, not to control. Contrôler ses rétros, l'angle mort. A police check is un contrôle.","Contrôle tes rétros avant de reculer.","Check your mirrors before you back up."],
+      ["braquer","to turn the wheel (hard)","Braque à fond = full lock. Redresse = straighten up. Slang: braquer une banque = to rob a bank.","Braque à droite, puis redresse les roues.","Turn hard right, then straighten the wheels."],
+      ["le point mort","neutral (gear)","Au point mort also means at a standstill, for talks or a project.","Mets-toi au point mort et serre le frein à main.","Put it in neutral and pull the hand brake."],
+      ["un démarrage en côte","a hill start","Une côte = a hill, une pente = a slope. Easier with the hand brake on.","J'ai raté mon démarrage en côte, j'ai reculé un peu.","I messed up my hill start and rolled back a bit."],
+      ["rouler au pas","to drive at walking pace","Rouler = to drive along, for the car or the person.","Roule au pas, il y a des enfants.","Drive at walking pace, there are children."],
+    ]},
+    { t:"L'accident et les premiers secours", items:[
+      ["Protéger, alerter, secourir.","Protect, call for help, give aid.","The three steps after an accident, in that order. Learn it as one phrase.","En cas d'accident : protéger, alerter, secourir.","If there's an accident: protect, call for help, give aid."],
+      ["appeler les secours","to call the emergency services","15 = SAMU (medical), 17 = police, 18 = pompiers, 112 = works across Europe.","Appelle les secours, vite !","Call for help, quickly!"],
+      ["Je vous appelle pour signaler un accident.","I'm calling to report an accident.","Then say where, how many people are hurt and how they are. Don't hang up until they tell you to.","Je vous appelle pour signaler un accident à la sortie de Pommard.","I'm calling to report an accident on the way out of Pommard."],
+      ["un blessé / une blessée","an injured person","False friend: nothing to do with blessed (béni). Se blesser = to get hurt.","Il y a un blessé, mais il parle normalement.","One person is injured, but he's talking normally."],
+      ["Est-ce que vous m'entendez ?","Can you hear me?","Said to check whether someone is conscious. Then « Serrez-moi la main » = squeeze my hand.","Monsieur, est-ce que vous m'entendez ? Serrez-moi la main.","Sir, can you hear me? Squeeze my hand."],
+      ["inconscient / inconsciente","unconscious; reckless","Two meanings. « Il est inconscient ! » about a driver usually means he's out of his mind.","La victime est inconsciente, mais elle respire.","The victim is unconscious but breathing."],
+      ["la position latérale de sécurité","the recovery position","La PLS for short. For someone unconscious who is breathing; with an injury from a crash, call first and follow the instructions you're given.","Les pompiers m'ont expliqué la position latérale de sécurité.","The firefighters explained the recovery position to me."],
+      ["un massage cardiaque","chest compressions; CPR","For someone who isn't breathing. Un défibrillateur (un DAE) = a defibrillator.","Elle a appris à faire un massage cardiaque.","She learned how to do chest compressions."],
+      ["saigner","to bleed","Le sang = blood. For heavy bleeding, appuyer sur la plaie = press on the wound.","Il saigne beaucoup, appuie fort avec un tissu propre.","He's bleeding a lot, press hard with a clean cloth."],
+      ["le gilet et le triangle","the safety vest and the warning triangle","Both compulsory in the car. Vest on before you get out. The triangle goes at least 30 m back, but not on the autoroute, where it's too dangerous.","Le gilet et le triangle sont sous mon siège.","The vest and the triangle are under my seat."],
+      ["un témoin","a witness","Always masculine, even for a woman. Also the best man or maid of honor at a wedding.","Vous êtes témoin ? Vous pouvez laisser votre numéro ?","Did you see it happen? Could you leave your number?"],
+      ["un constat (amiable)","an accident report (filled in together)","The form both drivers fill in and sign after a minor crash. Amiable = by mutual agreement.","Ce n'est pas grave, on fait un constat et c'est réglé.","It's nothing serious, we'll fill in a report and that's that."],
+    ]},
+    { t:'Le permis · Inscription et résultat', items:[
+      ["une auto-école","a driving school","Officially une école de conduite.","L'auto-école est fermée le lundi matin.","The driving school is closed on Monday mornings."],
+      ["s'inscrire","to sign up; to register","Je m'inscris au code, à l'examen, à l'auto-école. Une inscription = a registration (or writing on a wall).","Je me suis inscrit au code pour le mois de mai.","I've signed up for the theory test in May."],
+      ["un moniteur / une monitrice","a driving instructor","False friend: a computer monitor is un écran. Also used for ski instructors.","Ma monitrice est très patiente.","My instructor is very patient."],
+      ["un inspecteur / une inspectrice","a driving examiner","The person who tests you. L'inspecteur decides, le moniteur teaches.","L'inspecteur ne parle pas beaucoup, c'est normal.","The examiner doesn't talk much, that's normal."],
+      ["un stage accéléré","a fast-track course; a crash course","Un stage = a course or an internship, never a theater stage (la scène).","Je fais un stage accéléré de deux semaines.","I'm doing a two-week fast-track course."],
+      ["une leçon de conduite","a driving lesson","Often counted in hours: une heure de conduite. La conduite = driving.","J'ai une leçon de conduite à neuf heures.","I have a driving lesson at nine."],
+      ["une convocation","an appointment notice (for an exam)","An official paper with the time and place. Bring it with your ID (une pièce d'identité).","J'ai reçu ma convocation pour le code.","I've received my appointment notice for the theory test."],
+      ["réussir le code","to pass the theory test","Réussir = to pass. Passer = to take. « J'ai eu mon code » is the everyday way to say you passed.","Elle a réussi le code du premier coup.","She passed the theory test on the first try."],
+      ["rater son permis","to fail the driving test","Rater also means to miss: rater le train. More formal: échouer à l'examen.","Il a raté son permis deux fois, mais il ne lâche rien.","He failed his driving test twice, but he's not giving up."],
+      ["une faute éliminatoire","an automatic fail","Also une erreur éliminatoire: running a stop, crossing a solid line, going up a no-entry street. Otherwise, you need at least 20 points.","Il n'a pas marqué l'arrêt au stop, c'est une faute éliminatoire.","He didn't stop fully at the stop sign, that's an automatic fail."],
+      ["le permis probatoire","the probationary license","A first French license starts this way. You put a red A on the back of the car.","Avec le permis probatoire, on colle un A à l'arrière de la voiture.","With a probationary license, you stick an A on the back of the car."],
+      ["la carte grise","the vehicle registration","The everyday name. On the test: le certificat d'immatriculation. The license plate is la plaque d'immatriculation.","La carte grise est au nom de ma femme.","The registration is in my wife's name."],
+    ]},
+    { t:'Au quotidien · Essence, parking, panne', items:[
+      ["faire le plein","to fill up (the tank)","Le plein, s'il vous plaît ! Also figurative: faire le plein d'énergie.","On fait le plein avant de prendre l'autoroute ?","Shall we fill up before we get on the highway?"],
+      ["l'essence (f.)","gas; gasoline","At the pump: SP95, SP98 or E10. Le gaz is what you cook with.","L'essence est plus chère sur l'autoroute.","Gas costs more on the highway."],
+      ["le gazole","diesel","The trap at the pump: it is not gas! Also spelled gasoil, or just diesel.","Attention, cette voiture roule au gazole.","Careful, this car runs on diesel."],
+      ["une borne de recharge","a charging station (electric car)","Recharger la voiture = to charge the car.","Il y a une borne de recharge derrière la mairie.","There's a charging station behind the town hall."],
+      ["tomber en panne","to break down","Être en panne = to be broken down. Tomber en panne sèche = to run out of gas.","On est tombés en panne en pleine campagne.","We broke down in the middle of the countryside."],
+      ["une dépanneuse","a tow truck","The person is un dépanneur. Dépanner quelqu'un = to help someone out.","La dépanneuse arrive dans une demi-heure.","The tow truck will be here in half an hour."],
+      ["un pneu crevé","a flat tire","J'ai crevé = I got a flat. Je suis crevé (casual) = I'm exhausted.","On a un pneu crevé et pas de roue de secours.","We have a flat tire and no spare."],
+      ["avoir la batterie à plat","to have a dead battery","La batterie est à plat = the battery is dead. Être à plat, for a person = to be wiped out.","J'ai laissé les phares allumés, la batterie est à plat.","I left the headlights on, the battery is dead."],
+      ["stationnement interdit","no parking","Stationner = to leave the car. Un arrêt is just a short stop, for someone to get in or out, with you still there.","Pas ici, regarde : stationnement interdit.","Not here, look: no parking."],
+      ["un horodateur","a parking meter","From heure + date. Stationnement payant = paid parking.","L'horodateur ne prend plus les pièces.","The parking meter doesn't take coins anymore."],
+      ["un embouteillage","a traffic jam","Un bouchon in conversation, like the cork in a bottle. Ça bouchonne = traffic is backed up.","On a passé deux heures dans les embouteillages.","We spent two hours in traffic jams."],
+      ["aux heures de pointe","at rush hour","Une pointe = a peak. Off-peak = aux heures creuses.","Évite le périphérique aux heures de pointe.","Avoid the ring road at rush hour."],
+      ["une amende","a fine","On paper, une contravention or un PV (procès-verbal). Not une amande, which is an almond: they sound the same.","J'ai reçu une amende de 35 euros pour le stationnement.","I got a 35-euro parking fine."],
+      ["Je te dépose ?","Shall I drop you off?","The French offer of a ride. Vous: je vous dépose ?","Il pleut des cordes, je te dépose ?","It's pouring, shall I drop you off?"],
+    ]},
+    { t:'Expressions et dictons', items:[
+      ["En voiture, Simone !","Off we go!; All aboard!","Casual and cheerful, for setting off. Usually traced to Simone Louise des Forest, an early French racing driver.","Tout le monde est prêt ? En voiture, Simone !","Is everybody ready? Off we go!"],
+      ["appuyer sur le champignon","to step on it; to floor it","Casual. The gas pedal once looked like a mushroom.","Appuie sur le champignon, on va rater le train !","Step on it, we're going to miss the train!"],
+      ["lever le pied","to ease off; to slow down","On the road and in life: working less, taking it easier.","Tu travailles trop, il faut lever le pied.","You work too much, you need to ease off."],
+      ["démarrer sur les chapeaux de roues","to get off to a flying start","From cars taking off so fast that the hubcaps nearly touch the road. For projects, films and evenings too.","Le chantier a démarré sur les chapeaux de roues.","The building work got off to a flying start."],
+      ["rouler à tombeau ouvert","to drive at breakneck speed","Literally with an open tomb. A bit literary, and never a compliment.","Il roule à tombeau ouvert sur les petites routes.","He drives at breakneck speed on the back roads."],
+      ["griller un feu rouge","to run a red light","Casual but everywhere. Also brûler un feu. Griller un stop works too.","Elle a grillé un feu rouge devant la police.","She ran a red light in front of the police."],
+      ["faire une queue de poisson à quelqu'un","to cut someone off (in traffic)","Literally to do a fish tail. Finir en queue de poisson = to fizzle out.","Le taxi m'a fait une queue de poisson !","The taxi cut me off!"],
+      ["conduire comme un pied","to be a terrible driver","Casual. Comme un pied works with other verbs: chanter, jouer, cuisiner.","Mon frère est adorable, mais il conduit comme un pied.","My brother is lovely, but he's a terrible driver."],
+      ["un chauffard","a reckless driver; a road hog","Always negative. A normal driver is un conducteur; un chauffeur is paid to drive.","Ce chauffard a failli me renverser !","That maniac nearly ran me over!"],
+      ["Tu as eu ton permis dans une pochette-surprise ?","Did you get your license in a cereal box?","⚠️ Rude, though funny. Une pochette-surprise is a child's lucky bag. For close friends, or from inside a closed car.","Mais avance ! Tu as eu ton permis dans une pochette-surprise ?","Come on, move! Did you get your license in a cereal box?"],
+      ["une prune","a parking or traffic ticket (slang)","Slang for une amende. Also a plum. Se prendre une prune = to get a ticket.","Je me suis pris une prune devant la boulangerie.","I got a ticket in front of the bakery."],
+      ["la place du mort","the front passenger seat; shotgun","Dark humor, but common: literally the dead man's seat. Neutral: la place passager.","Je prends la place du mort, j'ai le GPS.","I'll ride shotgun, I've got the GPS."],
+      ["tenir la route","to hold up; to make sense","First for a car that holds the road, now mostly for an idea or a plan.","Ton idée tient la route, on peut en parler demain ?","Your idea holds up, can we talk about it tomorrow?"],
+      ["être la cinquième roue du carrosse","to be a fifth wheel","A bit bigger in French: un carrosse is a horse-drawn coach.","Venez dîner, tu ne seras pas la cinquième roue du carrosse.","Come to dinner, you won't be a fifth wheel."],
+      ["Boire ou conduire, il faut choisir.","Drink or drive: you have to choose.","An old road-safety slogan that became a saying. Handy for turning down a second glass.","Non merci, pas de vin pour moi : boire ou conduire, il faut choisir.","No thanks, no wine for me: drink or drive, you have to choose."],
+      ["Qui veut voyager loin ménage sa monture.","Slow and steady gets you there.","A proverb: whoever wants to travel far takes care of their horse. Say it for a car, or for your own energy.","On fait une pause ? Qui veut voyager loin ménage sa monture.","Shall we take a break? Slow and steady gets you there."],
+    ]},
+  ]},
   // Vocabulary from stories read for practice. drip:0 → "Add all" puts them in Mes expressions today.
   // Items: [french, english, note, example, example in English] — examples are our own, not the story's text.
   { id:'nain-avide', emoji:'⛏️', title:'Le nain avide', sub:'Words from the French Circle story', drip:0, sections:[
@@ -6862,15 +7046,24 @@ function pkEsc(s){ return String(s ?? '').replace(/&/g,'&amp;').replace(/</g,'&l
 function pkKey(fr){ return String(fr || '').toLowerCase().trim(); }
 function pkMinedKeys(){ return new Set((state._mined || []).map(w => pkKey(w.french))); }
 // Add to Mes expressions — dedups against Mes expressions only (not the word bank)
-function mxAdd(items, source, dripPerDay) {
+// queue: line up behind cards already scheduled from the same source, so the pace holds across several adds
+function mxAdd(items, source, dripPerDay, queue) {
   if (!state._mined) state._mined = [];
   const have = pkMinedKeys();
   const start = new Date(); start.setHours(0,0,0,0);
   const stamp = Date.now(); let added = 0; const fresh = [];
+  const taken = {}; let day = 0;
+  if (dripPerDay && queue) state._mined.forEach(w => {
+    if (w.source === source && w.availableFrom >= start.getTime()) { const d = Math.round((w.availableFrom - start.getTime()) / 86400000); taken[d] = (taken[d] || 0) + 1; }
+  });
   items.forEach(x => {
     const fr = (x.french || '').trim(); if (!fr || have.has(pkKey(fr))) return; have.add(pkKey(fr));
     const card = { id:'mine_x' + stamp + '_' + added, french:fr, english:x.english || '', type:x.type || 'phrase', example:x.example || '', exampleEn:x.exampleEn || '', note:x.note || '', category:'mine', reverse:true, rank:0, addedAt:stamp, source:source || 'Manual' };
-    if (dripPerDay) card.availableFrom = start.getTime() + Math.floor(added / dripPerDay) * 86400000;
+    if (dripPerDay && queue) {
+      while ((taken[day] || 0) >= dripPerDay) day++;
+      taken[day] = (taken[day] || 0) + 1;
+      const d = new Date(start); d.setDate(d.getDate() + day); card.availableFrom = d.getTime();
+    } else if (dripPerDay) card.availableFrom = start.getTime() + Math.floor(added / dripPerDay) * 86400000;
     fresh.push(card); added++;
     try { myWordsAdd(fr, x.english || '', source || 'Manual'); } catch {}
   });
@@ -6889,8 +7082,12 @@ function pkAddSection(p, s){
   const pack = PACKS.find(x => x.id === p);
   const items = pack.sections[s].items.map((_, i) => pkItem(p, s, i));
   const drip = pack.drip ?? PACK_DRIP;
-  const n = mxAdd(items, 'Pack · ' + pack.title, drip);
-  packState.msg = n ? `✓ ${n} phrase${n>1?'s':''} added — ${drip && n > drip ? drip + ' a day, starting today' : 'ready to review today'}.` : 'Already in Mes expressions.';
+  const source = 'Pack · ' + pack.title;
+  const n = mxAdd(items, source, drip, pack.queue);
+  if (n && drip && pack.queue) {
+    const last = new Date(Math.max(...state._mined.filter(w => w.source === source && w.availableFrom).map(w => w.availableFrom)));
+    packState.msg = `✓ ${n} phrase${n>1?'s':''} added, ${drip} new ones a day. The last arrives ${last.toLocaleDateString('en-US', { month:'short', day:'numeric' })}.`;
+  } else packState.msg = n ? `✓ ${n} phrase${n>1?'s':''} added — ${drip && n > drip ? drip + ' a day, starting today' : 'ready to review today'}.` : 'Already in Mes expressions.';
   renderContent();
 }
 function pkSpeak(p, s, i, btn){ const it = PACKS.find(x => x.id === p).sections[s].items[i]; speakFrenchHQ(it[0].split(' / ')[0], btn); }
@@ -6944,7 +7141,7 @@ function renderPacksHTML(){
     <div class="ps-header" style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap">
       <div><div class="ps-title">${p.emoji} ${p.title}</div><div class="ps-sub">${p.sub}</div></div>${back}</div>
     ${packState.msg ? `<div style="font-size:12px;color:var(--green);margin:-4px 0 10px">${packState.msg}</div>` : ''}
-    ${(p.drip ?? PACK_DRIP) ? `<div style="font-size:12px;color:var(--text3);margin-bottom:12px">Adding a whole section drips it in at ${p.drip ?? PACK_DRIP} a day so your review never floods.</div>` : ''}
+    ${(p.drip ?? PACK_DRIP) ? `<div style="font-size:12px;color:var(--text3);margin-bottom:12px">Adding a whole section drips it in at ${p.drip ?? PACK_DRIP} a day so your review never floods.${p.queue ? ' Add several and they line up, one after the other.' : ''}</div>` : ''}
     ${sections}
   </div>`;
 }
