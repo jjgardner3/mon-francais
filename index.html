@@ -8335,8 +8335,8 @@ async function parlerFindCorrections(transcript, promptText, onPart) {
   const topic = promptText ? ` They were answering this prompt: "${promptText}".` : '';
   const merged = () => {
     const ok = results.filter(Boolean);
-    // Not a correction if what they said is one of the right answers
-    const real = c => c && c.said && c.better && !String(c.better).split(' / ').some(a => prNorm(a) === prNorm(c.said));
+    // Not a correction if what they said was already right
+    const real = c => c && c.said && c.better && !c.optional && !String(c.better).split(' / ').some(a => prNorm(a) === prNorm(c.said));
     const corrections = ok.flatMap(x => x.corrections || []).filter(real);
     return { corrections, stuck: ok.flatMap(x => x.stuck || []), good: ok.flatMap(x => x.good || []).filter(g => g && !parlerTouches(g, corrections, transcript)).slice(0, 6) };
   };
@@ -8359,7 +8359,7 @@ Transcript:
 """${seg}"""
 
 Respond ONLY with valid JSON, no markdown:
-{"corrections":[{"said":"the exact words from the transcript — a short excerpt, just enough for context","better":"how a native speaker would say it","english":"English meaning of the corrected version","why":"one short explanation in English, max 20 words","kind":"article|gender|agreement|tense|preposition|pronoun|word order|vocab|anglicism|phrasing|grammar","misheard":false}],"stuck":[{"input":"what they said or tried (incl. English)","french":"natural French (nouns with article, verbs in the infinitive)","english":"meaning","type":"noun|verb|adjective|adverb|expression|sentence","example":"short natural French example sentence","note":"max 15 words, or empty"}],"good":["up to 2 exact phrases from this part they said well, or none"]}`;
+{"corrections":[{"said":"the exact words from the transcript — a short excerpt, just enough for context","better":"how a native speaker would say it","english":"English meaning of the corrected version","why":"one short explanation in English, max 20 words","kind":"article|gender|agreement|tense|preposition|pronoun|word order|vocab|anglicism|phrasing|grammar","misheard":false,"optional":true if what they said is already correct French, else false}],"stuck":[{"input":"what they said or tried (incl. English)","french":"natural French (nouns with article, verbs in the infinitive)","english":"meaning","type":"noun|verb|adjective|adverb|expression|sentence","example":"short natural French example sentence","note":"max 15 words, or empty"}],"good":["up to 2 exact phrases from this part they said well, or none"]}`;
     results[k] = parlerParseJSON(await parlerStreamAI(p, 4000), '{', '}');
     onPart(++done, segs.length, merged());
   }), 4);
@@ -9128,7 +9128,7 @@ Write the ${segs.length > 1 ? 'whole part' : 'whole talk'} out again as the same
 - Apply every correction. Then read each sentence again and fix any real mistake the tutor missed, above all a present tense in a story told in the past. Where a correction offers a choice with "/", take the one that fits. Fit each one into its sentence, so that the whole sentence is right: « il a eu un retard de dix minutes » becomes « il avait dix minutes de retard ».
 - If a correction is only a matter of style and their own words are already good French, keep their words.
 - When « on » means "we", make the past participle agree every time (on est arrivés).
-- Drop hesitations (euh, um), false starts and repeats. Put any English into natural French.
+- Drop hesitations (euh, um), false starts and repeats. Put any English into natural French, and leave no English word behind.
 - Go sentence by sentence and keep everything they said, in their order. Do not summarise, shorten, or leave anything out.
 - Keep THEIR ideas, level and voice: change only what needs changing, don't polish it into something they'd never say, and don't add ideas. Relaxed spoken French is fine where they used it, but never make it more casual than they did: keep every "ne" they said.
 - Start a new paragraph where they move on to something else.
