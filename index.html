@@ -8319,10 +8319,14 @@ async function parlerAnalyze(id) {
   }
 }
 
-// Does a phrase overlap words that were corrected?
-function parlerTouches(phrase, corrections) {
-  const p = ' ' + prNorm(phrase) + ' ';
-  return corrections.some(c => { const w = ' ' + prNorm(c.said) + ' '; return w.trim() && (p.includes(w) || (p.trim().includes(' ') && w.includes(p))); });
+// Does a phrase hold words that were corrected? With the transcript, sharing any of the same words there counts
+function parlerTouches(phrase, corrections, transcript) {
+  const p = ' ' + prNorm(phrase) + ' ', all = transcript ? ' ' + prNorm(transcript) + ' ' : '', at = all.indexOf(p);
+  return corrections.some(c => {
+    const w = ' ' + prNorm(c.said) + ' ', k = at < 0 ? -1 : all.indexOf(w);
+    if (!w.trim()) return false;
+    return p.includes(w) || (p.trim().includes(' ') && w.includes(p)) || (k >= 0 && k + 1 < at + p.length - 1 && at + 1 < k + w.length - 1);
+  });
 }
 // Every correction in a talk, a part at a time so a long one never hits the time limit.
 // onPart(done, total, soFar) is called after each part.
@@ -8334,7 +8338,7 @@ async function parlerFindCorrections(transcript, promptText, onPart) {
     // Not a correction if what they said is one of the right answers
     const real = c => c && c.said && c.better && !String(c.better).split(' / ').some(a => prNorm(a) === prNorm(c.said));
     const corrections = ok.flatMap(x => x.corrections || []).filter(real);
-    return { corrections, stuck: ok.flatMap(x => x.stuck || []), good: ok.flatMap(x => x.good || []).filter(g => g && !parlerTouches(g, corrections)).slice(0, 6) };
+    return { corrections, stuck: ok.flatMap(x => x.stuck || []), good: ok.flatMap(x => x.good || []).filter(g => g && !parlerTouches(g, corrections, transcript)).slice(0, 6) };
   };
   let done = 0;
   onPart(0, segs.length, merged());
@@ -8349,6 +8353,7 @@ Go through it in order and find every place where a native speaker would say it 
 Skip pure hesitations, false starts the speaker fixed themselves, and tiny style preferences. Relaxed spoken French (on, dropping "ne") is fine — don't correct it. If what they said is correct French that a native speaker could say, leave it out, even if another word would be more elegant.
 If something looks like the speech-to-text mis-hearing a correct phrase rather than the speaker's own mistake (a sound-alike word that makes no sense), set "misheard": true — it may point to a pronunciation issue.
 Wherever the speaker switched to English or was clearly searching for a word, add an entry to "stuck".
+"better" must fit straight into their sentence in place of "said", so that the whole sentence is right.
 
 Transcript:
 """${seg}"""
@@ -8388,7 +8393,7 @@ Respond ONLY with valid JSON, no markdown:
   const r = parlerParseJSON(await parlerStreamAI(p, 1500), '{', '}');
   // Praise only counts for words they really said, and said right
   const spoken = ' ' + prNorm(transcript) + ' ';
-  const earned = x => [...x.matchAll(/«([^»]+)»/g)].every(m => spoken.includes(' ' + prNorm(m[1]) + ' ') && !parlerTouches(m[1], found.corrections));
+  const earned = x => [...x.matchAll(/«([^»]+)»/g)].every(m => spoken.includes(' ' + prNorm(m[1]) + ' ') && !parlerTouches(m[1], found.corrections, transcript));
   return { overall: String(r.overall || ''), right: (r.right || []).filter(Boolean).map(String).filter(earned).slice(0, 4), focus: (r.focus || []).filter(f => f && f.title).slice(0, 3) };
 }
 
@@ -9128,7 +9133,7 @@ Write the ${segs.length > 1 ? 'whole part' : 'whole talk'} out again as the same
 - Keep THEIR ideas, level and voice: change only what needs changing, don't polish it into something they'd never say, and don't add ideas. Relaxed spoken French is fine where they used it, but never make it more casual than they did: keep every "ne" they said.
 - Start a new paragraph where they move on to something else.
 Reply with the corrected French only: no title, no notes, no quotation marks around it.`;
-    out[k] = (await parlerStreamAI(p, 3000)).replace(/^"""|"""$/g, '').trim();
+    out[k] = (await parlerStreamAI(p, 3000)).replace(/^"""|"""$/g, '').replace(/[,\s]*(?<!\p{L})(?:euh+|heu+|um+|hum+)(?!\p{L})/giu, '').trim();
     if (!out[k]) throw new Error('empty result');
   }), 3);
   return out.join('\n\n');
