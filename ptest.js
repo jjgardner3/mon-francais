@@ -28,3 +28,9 @@ async function ptRedo() {
 }
 document.body.insertAdjacentHTML('afterbegin', '<div style="position:relative;z-index:99;background:#333;color:#fff;font-size:11px;padding:60px 6px 6px"><button onclick="ptFirst()">PT first take</button> <button onclick="ptRedo()">PT redo</button> <span id="ptlog"></span></div>');
 document.documentElement.style.width='390px';document.body.style.maxWidth='390px';
+
+// one run of both, then only the parts worth reading
+async function ptBoth() { await ptFirst(); await ptRedo(); const R = parlerState.review, k = R.retakes[0];
+  document.body.innerHTML = '<pre id="ptout" style="white-space:pre-wrap;font-size:11px;background:#fff;color:#000"></pre>';
+  document.getElementById('ptout').textContent = JSON.stringify({ log:PT.log, paras:[R.corrected.split('\n\n').length, k.corrected.split('\n\n').length], corr:R.corrections.length, right:R.right, good:R.good, focus:R.focus.map(f => f.title), text:R.corrected, k:{ overall:k.overall, right:k.right, good:k.good, focus:k.focus.map(f => f.title + ' ' + f.nums), rep:k.items.filter(i => i.status === 'repeated').map(i => i.better + ' <- ' + i.heard), fixed:k.items.filter(i => i.status === 'fixed').length, fresh:parlerTakeNew(k).map(c => c.said + ' -> ' + c.better), text:k.corrected } }, null, 1); }
+if (location.search.includes('both')) setTimeout(ptBoth, 1500);

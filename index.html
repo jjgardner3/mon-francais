@@ -9375,7 +9375,7 @@ function parlerTranscriptHTML(R, t) {
   const tab = (id, label) => `<button onclick="parlerSetView('${id}'${t ? ',' + t.at : ''})" style="font-size:12px;padding:5px 11px;border-radius:14px;border:1px solid ${v === id ? 'var(--green)' : 'var(--border)'};background:${v === id ? 'var(--green-dim)' : 'none'};color:${v === id ? 'var(--text)' : 'var(--text3)'};cursor:pointer;font-family:Inter,sans-serif">${label}</button>`;
   const body = v === 'original' ? parlerEsc(o.transcript) : v === 'marked' ? parlerDiffHTML(o.transcript, o.corrected) : parlerEsc(o.corrected);
   return `<div style="display:flex;align-items:center;gap:8px;margin-bottom:8px"><span style="font-size:15px;font-weight:600;color:var(--text);flex:1">📝 ${t ? 'This take, corrected' : 'Your talk, corrected'}</span>${t ? '' : paPlayBtn(R.recId, 'Play your recording')}</div>
-    <div style="display:flex;gap:6px;flex-wrap:wrap">${tab('corrected', 'Corrected')}${tab('marked', 'Changes marked')}${tab('original', 'What you said')}</div>
+    <div style="display:flex;gap:6px;flex-wrap:wrap">${tab('corrected', 'Corrected')}${tab('marked', 'Changes')}${tab('original', 'What you said')}</div>
     <div style="font-size:15px;line-height:1.7;color:var(--text);margin-top:10px;padding:10px 12px;background:var(--${t ? 'surface' : 'surface2'});border-radius:var(--radius-sm);white-space:${v === 'marked' ? 'normal' : 'pre-line'}">${body}</div>`;
 }
 // What went right, what to work on. Same card for the first take and each retelling
