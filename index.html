@@ -8470,7 +8470,7 @@ function prItemsOf(R) {
   const out = [];
   const add = (c, extra) => {
     const fr = String(c.better || '').trim(), en = String(c.english || '').trim();
-    if (!fr || !en || c.misheard || prNorm(fr) === prNorm(c.said)) return;
+    if (!fr || !en || c.misheard || fr.split(' / ').some(a => prNorm(a) === prNorm(c.said))) return;
     out.push({ key:prKey(fr), fr, en, said:c.said || '', why:c.why || '', fam:prFamOf(c), at:R.at, ...extra });
   };
   (R.corrections || []).forEach((c, i) => add(c, { i }));
@@ -8628,15 +8628,17 @@ A GOOD ANSWER: « ${it.fr} »${it.said ? `\nWHAT THEY SAID BEFORE: « ${it.said}
 THE POINT: ${it.why || prFam(it.fam).label}
 THEIR ANSWER NOW: « ${t} »${S.spoken ? '\nThey spoke it and it was transcribed automatically: ignore spelling differences that sound the same.' : ''}
 
-Verdict:
+First correct their answer exactly as they wrote it, word by word: articles, agreement, prepositions, elision (que avant → qu'avant), verb forms. Judge only what they wrote, not the good answer. Then decide the verdict from the mistakes you found:
 - "right": correct French with that meaning, and the point is right. Different wording from the good answer is fine.
 - "close": the point is right, but there is another real mistake.
 - "wrong": the point is still wrong or avoided, or the meaning is different.
 Ignore punctuation, capitals and the spelling of names. Relaxed spoken French (on, no "ne") is fine.
 Return ONLY JSON:
-{"verdict":"right|close|wrong","feedback_en":"max 25 words of English: what is right and the one main fix","corrected_fr":"their answer with only the necessary corrections"}`, 400));
+{"corrected_fr":"their answer with only the necessary corrections","mistakes":["what they wrote → what it should be, or an empty list"],"verdict":"right|close|wrong","feedback_en":"max 25 words of English, to them as “you”: what is right and the one main fix"}`, 400));
     if (prState !== S || prItem() !== it) return;
-    prFinishItem(['right', 'close', 'wrong'].includes(d.verdict) ? d.verdict : 'wrong', d.feedback_en, d.corrected_fr);
+    let v = ['right', 'close', 'wrong'].includes(d.verdict) ? d.verdict : 'wrong';
+    if (v === 'right' && !S.spoken && (d.mistakes || []).length && prNorm(d.corrected_fr) !== prNorm(t)) v = 'close'; // it corrected something after all
+    prFinishItem(v, d.feedback_en, d.corrected_fr);
   } catch (e) {
     if (prState !== S || prItem() !== it) return;
     S.checking = false; S.selfCheck = true; S.error = 'Couldn’t check that one (' + (e.message || e) + '). Compare it yourself:';
