@@ -8247,7 +8247,7 @@ async function parlerStreamAI(prompt, maxTokens) {
         body: JSON.stringify({ model:'claude-sonnet-4-6', max_tokens:maxTokens || 3000, messages:[{ role:'user', content:prompt }] }) });
       if (!res.ok || !res.body) { const d = await res.json().catch(() => ({})); throw new Error(d.error?.message || 'HTTP ' + res.status); }
       const reader = res.body.getReader(), dec = new TextDecoder();
-      let buf = '', text = '';
+      let buf = '', text = '', stop = '';
       for (;;) {
         const { done, value } = await reader.read();
         if (done) break;
@@ -8258,9 +8258,11 @@ async function parlerStreamAI(prompt, maxTokens) {
           if (!line.startsWith('data:')) continue;
           let ev; try { ev = JSON.parse(line.slice(5)); } catch { continue; }
           if (ev.type === 'content_block_delta' && ev.delta?.text) text += ev.delta.text;
+          else if (ev.type === 'message_delta') stop = ev.delta?.stop_reason || stop;
           else if (ev.type === 'error') throw new Error(ev.error?.message || 'Stream error');
         }
       }
+      if (!stop || stop === 'max_tokens') throw new Error('the answer was cut off');
       return text.replace(/```json|```/g, '').trim();
     } catch (e) {
       lastErr = e.message || String(e);
@@ -8270,7 +8272,12 @@ async function parlerStreamAI(prompt, maxTokens) {
   throw new Error(lastErr);
 }
 function parlerSegments(text, maxWords) {
-  const sents = text.split(/(?<=[.!?…])\s+/), out = [];
+  // Speech without punctuation can come back as one endless sentence: cut that by words
+  const sents = text.split(/(?<=[.!?…])\s+/).flatMap(t => {
+    const w = t.split(/\s+/), o = [];
+    for (let i = 0; i < w.length; i += maxWords) o.push(w.slice(i, i + maxWords).join(' '));
+    return o;
+  }), out = [];
   let cur = [], words = 0;
   sents.forEach(s => {
     const w = s.split(/\s+/).length;
@@ -8312,25 +8319,19 @@ async function parlerAnalyze(id) {
   }
 }
 
-async function parlerCorrect(fromEdit) {
-  const R = parlerState.review;
-  if (!R || !R.transcript) return;
-  if (fromEdit) { const ta = document.getElementById('parlerTranscript'); if (ta) R.transcript = ta.value.trim(); }
-  Object.assign(R, { busy:true, error:'', corrections:[], stuck:[], good:[], focus:[], overall:'', corrected:'', outline:null });
-  const segs = parlerSegments(R.transcript, 170), results = new Array(segs.length).fill(null);
-  let done = 0;
-  R.status = `Correcting… 0/${segs.length} part${segs.length > 1 ? 's' : ''}`;
-  parlerRenderReview();
-  const topic = R.prompt ? ` They were answering this prompt: "${R.prompt}".` : '';
-  const merge = () => {
+// Every correction in a talk, a part at a time so a long one never hits the time limit.
+// onPart(done, total, soFar) is called after each part.
+async function parlerFindCorrections(transcript, promptText, onPart) {
+  const segs = parlerSegments(transcript, 170), results = new Array(segs.length).fill(null);
+  const topic = promptText ? ` They were answering this prompt: "${promptText}".` : '';
+  const merged = () => {
     const ok = results.filter(Boolean);
-    R.corrections = ok.flatMap(x => x.corrections || []);
-    R.stuck = ok.flatMap(x => x.stuck || []);
-    R.good = ok.flatMap(x => x.good || []).filter(Boolean).slice(0, 6);
+    return { corrections: ok.flatMap(x => x.corrections || []), stuck: ok.flatMap(x => x.stuck || []), good: ok.flatMap(x => x.good || []).filter(Boolean).slice(0, 6) };
   };
-  try {
-    await parlerPool(segs.map((seg, k) => async () => {
-      const p = `You are an expert, encouraging French tutor. Below is an automatic transcript of an intermediate (B1–B2) American adult speaking French aloud.${topic}${segs.length > 1 ? ` This is part ${k + 1} of ${segs.length}.` : ''}
+  let done = 0;
+  onPart(0, segs.length, merged());
+  await parlerPool(segs.map((seg, k) => async () => {
+    const p = `You are an expert, encouraging French tutor. Below is an automatic transcript of an intermediate (B1–B2) American adult speaking French aloud.${topic}${segs.length > 1 ? ` This is part ${k + 1} of ${segs.length}.` : ''}
 The transcript is verbatim: it keeps their mistakes, hesitations (euh, um) and any English they used when stuck. Speech-to-text can also mis-hear words.
 
 Go through it in order and find every place where a native speaker would say it differently:
@@ -8346,22 +8347,54 @@ Transcript:
 
 Respond ONLY with valid JSON, no markdown:
 {"corrections":[{"said":"the exact words from the transcript — a short excerpt, just enough for context","better":"how a native speaker would say it","english":"English meaning of the corrected version","why":"one short explanation in English, max 20 words","kind":"article|gender|agreement|tense|preposition|pronoun|word order|vocab|anglicism|phrasing|grammar","misheard":false}],"stuck":[{"input":"what they said or tried (incl. English)","french":"natural French (nouns with article, verbs in the infinitive)","english":"meaning","type":"noun|verb|adjective|adverb|expression|sentence","example":"short natural French example sentence","note":"max 15 words, or empty"}],"good":["up to 2 exact phrases from this part they said well, or none"]}`;
-      const text = await parlerStreamAI(p, 4000);
-      results[k] = parlerParseJSON(text, '{', '}');
-      done++; merge();
-      R.status = `Correcting… ${done}/${segs.length} part${segs.length > 1 ? 's' : ''}`;
-      parlerRenderReview();
-    }), 3);
+    results[k] = parlerParseJSON(await parlerStreamAI(p, 4000), '{', '}');
+    onPart(++done, segs.length, merged());
+  }), 3);
+  return merged();
+}
 
-    if (R.corrections.length) {
-      R.status = 'Picking out what to focus on…'; parlerReviewStatus(R.status);
-      try {
-        const list = R.corrections.slice(0, 60).map((c, i) => `${i + 1}. [${c.kind}] "${c.said}" → "${c.better}"`).join('\n');
-        const t = await parlerStreamAI(`An intermediate learner of French just spoke for a few minutes. Here are the corrections a tutor made:\n${list}\n\nIdentify the 3 most useful patterns to work on (recurring or high-impact), and write a short, honest, encouraging overall comment.\nRespond ONLY with valid JSON, no markdown:\n{"overall":"2 sentences in English","focus":[{"title":"short name of the pattern","detail":"1–2 sentences in English with a correct French example","nums":[numbers of the corrections above that show this pattern]}]}`, 900);
-        const s = parlerParseJSON(t, '{', '}');
-        R.overall = s.overall || ''; R.focus = s.focus || [];
-      } catch {}
-    }
+// What went right, what went wrong overall, and the points to work on.
+// `before` (retellings only) = { focus, items }: the first take's points and what became of its corrections.
+async function parlerSummarise(transcript, found, before) {
+  const list = found.corrections.slice(0, 60).map((c, i) => `${i + 1}. [${c.kind || 'grammar'}]${c.rep ? ' [also wrong in the first take]' : ''}${c.misheard ? ' [maybe mis-heard by the transcriber]' : ''} "${c.said}" → "${c.better}"`).join('\n') || 'none';
+  const fixed = before ? before.items.filter(x => x.status === 'fixed').map(x => `- "${x.said}" → now: "${x.heard || x.better}"`).join('\n') || 'none' : '';
+  const p = `An intermediate (B1–B2) learner of French just ${before ? 'RETOLD a talk after studying the corrections from their first take' : 'spoke for a few minutes'}. Sum up how ${before ? 'this second take' : 'it'} went, speaking to them as "you".
+
+WHAT THEY SAID (verbatim speech-to-text):
+"""${transcript}"""
+
+CORRECTIONS A TUTOR MADE TO ${before ? 'THIS TAKE' : 'IT'}:
+${list}
+${before ? `
+POINTS THEY WERE TOLD TO WORK ON AFTER THE FIRST TAKE:
+${(before.focus || []).map(f => '- ' + f.title).join('\n') || 'none'}
+
+MISTAKES FROM THE FIRST TAKE THAT THEY FIXED:
+${fixed}
+` : ''}
+- "overall": 2 honest, encouraging sentences in English${before ? ' comparing this take with the first' : ''}.
+- "right": 2–4 specific things they did right${before ? ' in this take, starting with what they fixed' : ''}: grammar, vocabulary or phrasing that was really correct, each with their own French words in « ». Never praise anything that is corrected above.
+- "focus": the most useful patterns to work on next (recurring or high-impact), up to 3, from the corrections above${before ? '. If one was already a point after the first take, say so in its detail' : ''}. Use an empty list if there is nothing to correct. In "title" and "detail" write plain text, no markdown.
+Respond ONLY with valid JSON, no markdown:
+{"overall":"…","right":["one short sentence in English, max 20 words"],"focus":[{"title":"short name of the pattern","detail":"1–2 sentences in English with a correct French example","nums":[numbers of the corrections above that show this pattern]}]}`;
+  const r = parlerParseJSON(await parlerStreamAI(p, 1500), '{', '}');
+  return { overall: String(r.overall || ''), right: (r.right || []).filter(Boolean).map(String).slice(0, 4), focus: (r.focus || []).filter(f => f && f.title).slice(0, 3) };
+}
+
+async function parlerCorrect(fromEdit) {
+  const R = parlerState.review;
+  if (!R || !R.transcript) return;
+  if (fromEdit) { const ta = document.getElementById('parlerTranscript'); if (ta) R.transcript = ta.value.trim(); }
+  Object.assign(R, { busy:true, error:'', corrections:[], stuck:[], good:[], right:[], focus:[], overall:'', corrected:'', outline:null });
+  try {
+    await parlerFindCorrections(R.transcript, R.prompt, (done, total, soFar) => {
+      Object.assign(R, soFar);
+      R.status = `Correcting… ${done}/${total} part${total > 1 ? 's' : ''}`;
+      parlerRenderReview();
+    });
+
+    R.status = 'Picking out what to focus on…'; parlerReviewStatus(R.status);
+    try { Object.assign(R, await parlerSummarise(R.transcript, R)); } catch {}
 
     // Words they reached for go into "Où j'ai bloqué" for review → SRS
     if (R.stuck.length) {
@@ -8372,9 +8405,8 @@ Respond ONLY with valid JSON, no markdown:
     R.busy = false; R.status = '';
     parlerSaveReview(R);
     if (!prState) renderContent();
-    parlerMakeCorrected();
+    parlerMakeCorrected(R);
   } catch (e) {
-    merge();
     R.busy = false; R.status = ''; R.error = 'Corrections stopped part-way — ' + (e.message || e) + '. Use “Re-correct” to try again.';
     parlerRenderReview();
   }
@@ -8591,11 +8623,11 @@ function parlerTrimReviews(list) {
   return [...list].sort((a, b) => b.at - a.at).slice(0, PARLER_REVIEW_KEEP).map((r, i) => {
     if (i < PARLER_REVIEW_FULL || r.slim) return r;
     const { transcript, corrected, outline, stuck, retakes, ...keep } = r;
-    return { ...keep, slim:true, ...(retakes ? { retakes:retakes.map(({ transcript, ...t }) => t) } : {}) };
+    return { ...keep, slim:true, ...(retakes ? { retakes:retakes.map(({ transcript, corrected, ...t }) => t) } : {}) };
   });
 }
 function parlerSaveReview(R) {
-  const keys = ['at','title','prompt','passage','transcript','corrections','stuck','good','focus','overall','recId','secs','corrected','outline','retakes'];
+  const keys = ['at','title','prompt','passage','transcript','corrections','stuck','good','right','focus','overall','recId','secs','corrected','outline','retakes'];
   const o = {}; keys.forEach(k => { if (R[k] !== undefined) o[k] = R[k]; });
   o.at = o.at || Date.now(); R.at = o.at; o.updatedAt = Date.now();
   state._parler_reviews = parlerTrimReviews([o, ...(state._parler_reviews || []).filter(x => x.at !== o.at)]);
@@ -8672,7 +8704,7 @@ function prItemsOf(R) {
   };
   (R.corrections || []).forEach((c, i) => add(c, { i }));
   (R.retakes || []).forEach(t => {
-    (t.fresh || []).forEach(c => add(c));
+    parlerTakeNew(t).forEach(c => add(c));
     (t.items || []).filter(x => x.status === 'repeated').forEach(x => { const k = prKey(x.better); out.filter(o => o.key === k).forEach(o => { o.repeated = true; }); });
   });
   return out;
@@ -8691,10 +8723,14 @@ function prPatterns() {
   list.sort((a, b) => b.talks - a.talks || b.flagged - a.flagged || b.items.length - a.items.length);
   return { total:talks.length, list };
 }
-// The corrections a "pattern to work on" was drawn from
-function prFocusItems(R, f) {
+// The corrections a "pattern to work on" was drawn from (T: the retelling it belongs to, if any)
+function prFocusItems(R, f, T) {
   const items = prItemsOf(R);
-  if ((f.nums || []).length) { const s = new Set(f.nums.map(n => +n - 1)), hit = items.filter(x => s.has(x.i)); if (hit.length) return hit; }
+  if (T) {
+    // A mistake that came back is practised as the first take's correction
+    const keys = new Set((f.nums || []).map(n => (T.corrections || [])[+n - 1]).filter(Boolean).map(c => prKey((c.rep && T.items[c.rep - 1]?.better) || c.better)));
+    const hit = items.filter(x => keys.has(x.key)); if (hit.length) return hit;
+  } else if ((f.nums || []).length) { const s = new Set(f.nums.map(n => +n - 1)), hit = items.filter(x => s.has(x.i)); if (hit.length) return hit; }
   const d = ' ' + prNorm(f.detail) + ' ', fams = prFamsOfFocus(f);
   const quoted = x => prAlts(x.fr).some(a => {
     const w = prNorm(a).split(' ');
@@ -8705,16 +8741,18 @@ function prFocusItems(R, f) {
   return items.map(x => ({ ...x, quoted:quoted(x) })).filter(x => x.quoted || fams.includes(x.fam));
 }
 
-// scope: {} = everything, { fam } = one pattern, { at } = one review, { at, focus } = one of its points
+// scope: {} = everything, { fam } = one pattern, { at } = one review, { at, focus } = one of its points,
+// { at, take, focus } = a point from one of its retellings
 function prStart(scope) {
   if (parlerState.recording) return;
   scope = scope || {};
   const log = prLog(), now = Date.now();
   const R = scope.at ? prReviews().find(r => r.at === scope.at) : null;
-  const F = R && scope.focus != null ? (R.focus || [])[scope.focus] : null;
+  const T = R && scope.take ? (R.retakes || []).find(t => t.at === scope.take) : null;
+  const F = R && scope.focus != null ? ((T || R).focus || [])[scope.focus] : null;
   const P = prPatterns(), talksOf = {}; P.list.forEach(p => { talksOf[p.id] = p.talks + p.flagged; });
   const missedNew = Object.entries(log).filter(([, e]) => e.it && !e.off && (e.step || 0) < 2).map(([key, e]) => ({ key, ...e.it }));
-  let pool = F ? prFocusItems(R, F) : R ? prItemsOf(R) : prReviews().flatMap(prItemsOf);
+  let pool = F ? prFocusItems(R, F, T) : R ? prItemsOf(R) : prReviews().flatMap(prItemsOf);
   if (scope.fam) pool = pool.filter(x => x.fam === scope.fam);
   const base = prUnique(pool).filter(x => !log[x.key]?.off); // what the patterns are read from
   pool = prUnique([...base, ...missedNew.filter(x => R ? false : !scope.fam || x.fam === scope.fam)]);
@@ -9044,34 +9082,71 @@ function parlerDiffHTML(a, b) {
     return t;
   }).join(' ');
 }
-function parlerSetView(v) { if (parlerState.review) { parlerState.review.view = v; parlerRenderReview(); } }
+// takeAt: the retelling whose transcript is being switched; none = the first take
+function parlerSetView(v, takeAt) {
+  const R = parlerState.review; if (!R) return;
+  if (takeAt) R.takeView = { ...R.takeView, [takeAt]: v }; else R.view = v;
+  parlerRenderReview();
+}
 
-// Full corrected version + a rough outline for retelling
-async function parlerMakeCorrected() {
-  const R = parlerState.review;
-  if (!R || !R.transcript || R.passage) return;
-  R.making = true; R.makeErr = ''; parlerRenderReview();
-  const list = (R.corrections || []).slice(0, 80).map((c, i) => `${i + 1}. "${c.said}" → "${c.better}"`).join('\n') || 'none';
-  const p = `An intermediate (B1–B2) American adult spoke French aloud${R.prompt ? ` about this prompt: "${R.prompt}"` : ''}. Below is the verbatim transcript and the corrections a tutor made.
+// The whole talk again with the mistakes fixed, a part at a time so none of it gets cut off
+async function parlerWriteCorrected(transcript, corrections, promptText) {
+  const segs = parlerSegments(transcript, 260), out = new Array(segs.length).fill('');
+  const inSeg = segs.map(t => ' ' + prNorm(t) + ' ');
+  const where = (corrections || []).map(c => inSeg.map(t => t.includes(' ' + prNorm(c.said) + ' ')));
+  await parlerPool(segs.map((seg, k) => async () => {
+    // This part's corrections, plus any whose words weren't found anywhere
+    const list = (corrections || []).filter((c, i) => where[i][k] || !where[i].includes(true)).map(c => `- "${c.said}" → "${c.better}"`).join('\n') || 'none';
+    const p = `An intermediate (B1–B2) American adult spoke French aloud${promptText ? ` about this prompt: "${promptText}"` : ''}. Below is the verbatim transcript${segs.length > 1 ? ` of part ${k + 1} of ${segs.length}` : ''} and the corrections a tutor made.
+${k ? `
+JUST BEFORE THIS PART (context only, do not include it):
+"""…${segs[k - 1].split(/\s+/).slice(-45).join(' ')}"""
+` : ''}
+TRANSCRIPT:
+"""${seg}"""
+
+CORRECTIONS (skip any that isn't in this transcript):
+${list}
+
+Write the ${segs.length > 1 ? 'whole part' : 'whole talk'} out again as the same person saying it correctly.
+- Apply every correction and fix any other real mistakes. Where a correction offers a choice with "/", take the one that fits.
+- Drop hesitations (euh, um), false starts and repeats. Put any English into natural French.
+- Go sentence by sentence and keep everything they said, in their order. Do not summarise, shorten, or leave anything out.
+- Keep THEIR ideas, level and voice: change only what needs changing, don't polish it into something they'd never say, and don't add ideas. Relaxed spoken French (on, no "ne") is fine.
+- Start a new paragraph where they move on to something else.
+Reply with the corrected French only: no title, no notes, no quotation marks around it.`;
+    out[k] = (await parlerStreamAI(p, 3000)).replace(/^"""|"""$/g, '').trim();
+    if (!out[k]) throw new Error('empty result');
+  }), 3);
+  return out.join('\n\n');
+}
+// A rough outline for retelling it
+async function parlerWriteOutline(R) {
+  const list = (R.corrections || []).slice(0, 80).map(c => `- ${c.better}`).join('\n') || 'none';
+  const s = parlerParseJSON(await parlerStreamAI(`An intermediate (B1–B2) American adult spoke French aloud${R.prompt ? ` about this prompt: "${R.prompt}"` : ''}. Below is the verbatim transcript and the corrected phrases a tutor gave them.
 
 TRANSCRIPT:
 """${R.transcript}"""
 
-CORRECTIONS:
+CORRECTED PHRASES:
 ${list}
 
-1. "corrected": rewrite the whole talk as the same person saying it correctly. Apply every correction above and fix any other real errors; drop hesitations (euh, um), false starts and repeats; replace any English with natural French. Keep THEIR ideas, order, level and voice — change only what needs changing, don't polish it into something they'd never say, and don't add ideas. Relaxed spoken French (on, no "ne") is fine.
-2. "outline": a rough outline of the talk for retelling it from memory: 5–7 points in the order they came up. Each point names a beat of the story in 2–6 words — a heading, NOT a sentence from the talk (e.g. "Arrivée à Pommard", "le problème avec l'entrepreneur"). Give it in French ("fr") and English ("en"). "cues": the corrected phrases (from the "→" side above, shortened to the key words) that belong to that part — 0 to 3 per point.
+Write a rough outline of the talk for retelling it from memory: 5–7 points in the order they came up. Each point names a beat of the story in 2–6 words — a heading, NOT a sentence from the talk (e.g. "Arrivée à Pommard", "le problème avec l'entrepreneur"). Give it in French ("fr") and English ("en"). "cues": the corrected phrases (from the list above, shortened to the key words) that belong to that part — 0 to 3 per point.
 Respond ONLY with valid JSON, no markdown:
-{"corrected":"…","outline":[{"fr":"…","en":"…","cues":["…"]}]}`;
-  try {
-    const s = parlerParseJSON(await parlerStreamAI(p, 6000), '{', '}');
-    R.corrected = String(s.corrected || '').trim();
-    R.outline = (s.outline || []).filter(o => o && o.fr).slice(0, 8);
-    if (!R.corrected) throw new Error('empty result');
-    R.view = 'marked';
-    parlerSaveReview(R);
-  } catch (e) { R.makeErr = 'Couldn’t write the corrected version — ' + (e.message || e) + '. Try again.'; }
+{"outline":[{"fr":"…","en":"…","cues":["…"]}]}`, 1500), '{', '}');
+  const o = (s.outline || []).filter(o => o && o.fr).slice(0, 8);
+  if (!o.length) throw new Error('empty result');
+  return o;
+}
+async function parlerMakeCorrected(R = parlerState.review) {
+  if (!R || !R.transcript || R.passage || R.making) return;
+  R.making = true; R.makeErr = ''; parlerRenderReview();
+  const [text, outline] = await Promise.allSettled([parlerWriteCorrected(R.transcript, R.corrections, R.prompt), parlerWriteOutline(R)]);
+  if (text.status === 'fulfilled') { R.corrected = text.value; R.view = 'corrected'; }
+  if (outline.status === 'fulfilled') R.outline = outline.value;
+  const bad = text.reason || outline.reason;
+  if (bad) R.makeErr = `Couldn’t write the ${text.reason ? 'corrected transcript' : 'outline'} — ${bad.message || bad}. Try again.`;
+  if (!text.reason || !outline.reason) parlerSaveReview(R);
   R.making = false; parlerRenderReview();
 }
 
@@ -9098,20 +9173,45 @@ async function parlerRetakeDone(blob, type, ext, secs) {
   paSave(id, blob, { at: Date.now(), secs, ext, mime: type, title: R.title, kind: 'retake', of: R.at });
   R.retelling = { busy: true, status: 'Preparing the audio…', err: '' };
   parlerRenderReview();
+  let take;
   try {
     const transcript = await parlerTranscribeBlob(blob, msg => { R.retelling.status = msg; parlerReviewStatus2(msg); });
-    R.retelling.status = 'Comparing with your first take…'; parlerRenderReview();
-    const res = await parlerCompareRetake(R, transcript);
-    const take = { at: Date.now(), recId: id, secs, transcript, ...res };
+    // Saved before it's corrected, so leaving the app half-way loses nothing
+    take = { at: Date.now(), recId: id, secs, transcript, items: [] };
     R.retakes = [take, ...(R.retakes || [])];
     R.openTake = take.at;
     parlerSaveReview(R);
     R.retelling = null;
   } catch (e) {
-    R.retelling = { busy: false, err: 'Couldn’t check the retelling — ' + (e.message || e) + '. Your recording is saved; play it below.' };
+    R.retelling = { busy: false, err: 'Couldn’t check the retelling — ' + (e.message || e) + '. Your recording is saved.' };
+    parlerRenderReview(); return;
+  }
+  await parlerReviewTake(R, take);
+}
+// Corrections, corrected transcript, what stuck from the first take, and a fresh summary
+async function parlerReviewTake(R, t) {
+  if (!R || !t || !t.transcript || R.retelling?.busy) return;
+  const say = msg => { R.retelling.status = msg; parlerReviewStatus2(msg); };
+  R.retelling = { busy: true, at: t.at, status: 'Correcting this take…', err: '' };
+  parlerRenderReview();
+  try {
+    const found = await parlerFindCorrections(t.transcript, R.prompt, (done, total) => say(`Correcting this take… ${done}/${total} part${total > 1 ? 's' : ''}`));
+    say('Writing your corrected transcript…');
+    const [corrected, items] = await Promise.all([parlerWriteCorrected(t.transcript, found.corrections, R.prompt), parlerCompareRetake(R, t.transcript, found.corrections)]);
+    say('Summing up what went right and what to work on…');
+    const sum = await parlerSummarise(t.transcript, found, { focus: R.focus, items });
+    Object.assign(t, { corrected, items, corrections: found.corrections, good: found.good, ...sum });
+    delete t.fresh; // older takes kept only a sample of the new mistakes here
+    R.retelling = null;
+    parlerSaveReview(R);
+  } catch (e) {
+    R.retelling = { busy: false, at: t.at, err: 'Couldn’t finish this review — ' + (e.message || e) + '. This take is saved, so you can try again.' };
   }
   parlerRenderReview();
 }
+function parlerReviewTakeAt(at) { const R = parlerState.review; parlerReviewTake(R, (R?.retakes || []).find(x => x.at === at)); }
+// The mistakes in a retelling that weren't in the first take
+function parlerTakeNew(t) { return t.corrections ? t.corrections.filter(c => !c.rep) : (t.fresh || []); }
 function parlerReviewStatus2(msg) { const el = document.getElementById('parlerRetellStatus'); if (el) el.textContent = msg; }
 async function parlerTranscribeBlob(blob, onStatus) {
   const { data, rate } = await parlerDecode(blob);
@@ -9128,38 +9228,42 @@ async function parlerTranscribeBlob(blob, onStatus) {
   if (!t) throw new Error('No speech found in that recording.');
   return t;
 }
-async function parlerCompareRetake(R, transcript) {
+// What became of each first-take correction. Marks the ones in `found` that are the same mistake again (rep).
+async function parlerCompareRetake(R, transcript, found) {
   const corr = (R.corrections || []).slice(0, 60);
-  const list = corr.map((c, i) => `${i + 1}. said "${c.said}" → should be "${c.better}"`).join('\n') || 'none';
+  if (!corr.length) return [];
+  const list = corr.map((c, i) => `${i + 1}. said "${c.said}" → should be "${c.better}"`).join('\n');
   const p = `An intermediate (B1–B2) American adult spoke French about a topic, got corrections, then studied them and RETOLD the same talk from a rough outline. Check what stuck.
 
-CORRECTIONS FROM THE FIRST TAKE:
+LIST A — CORRECTIONS FROM THE FIRST TAKE:
 ${list}
 
 RETELLING (verbatim speech-to-text — it may mis-hear a few words):
 """${transcript}"""
 
-For each numbered correction decide:
-- "fixed": the retelling now says that idea correctly (the corrected form or another correct way to say it)
-- "repeated": the same kind of mistake appears again for that idea
-- "skipped": that idea or phrase didn't come up in the retelling
-"heard": a short excerpt from the retelling showing it (empty if skipped).
-Then list "new": other real errors in the retelling that aren't covered above (max 15; skip hesitations and relaxed spoken French), in the same style as a tutor.
-"overall": 2 honest, encouraging sentences in English comparing this take with the first.
+LIST B — MISTAKES A TUTOR FOUND IN THE RETELLING:
+${found.map((c, i) => `${i + 1}. said "${c.said}" → should be "${c.better}"`).join('\n') || 'none'}
+
+For each correction in list A whose idea comes up in the retelling, decide:
+- "fixed": the retelling now says that idea correctly (the corrected form or another correct way to say it). Never "fixed" if list B corrects the same words.
+- "repeated": that idea is still wrong on the same point. "b": the numbers in list B that are this same mistake.
+"heard": a short excerpt from the retelling showing it.
+Leave out every correction whose idea or phrase didn't come up.
 Respond ONLY with valid JSON, no markdown:
-{"overall":"…","items":[{"n":1,"status":"fixed|repeated|skipped","heard":"…"}],"new":[{"said":"…","better":"…","english":"…","why":"max 15 words"}]}`;
-  const s = parlerParseJSON(await parlerStreamAI(p, 5000), '{', '}');
-  const items = corr.map((c, i) => {
-    const r = (s.items || []).find(x => +x.n === i + 1) || {};
-    return { said: c.said, better: c.better, english: c.english || '', why: c.why || '', status: ['fixed', 'repeated', 'skipped'].includes(r.status) ? r.status : 'skipped', heard: r.heard || '' };
+{"items":[{"n":1,"status":"fixed|repeated","heard":"…","b":[]}]}`;
+  const s = parlerParseJSON(await parlerStreamAI(p, 4000), '{', '}');
+  return corr.map((c, i) => {
+    const r = (s.items || []).find(x => x && +x.n === i + 1) || {};
+    const status = ['fixed', 'repeated'].includes(r.status) ? r.status : 'skipped';
+    if (status === 'repeated') (r.b || []).forEach(n => { const f = found[+n - 1]; if (f && !f.rep) f.rep = i + 1; });
+    return { said: c.said, better: c.better, english: c.english || '', why: c.why || '', status, heard: r.heard || '' };
   });
-  return { overall: s.overall || '', items, fresh: (s.new || []).filter(x => x && x.better) };
 }
 function parlerOpenTake(at) { if (parlerState.review) { parlerState.review.openTake = parlerState.review.openTake === at ? null : at; parlerRenderReview(); } }
 function parlerTakeToSRS(at, btn) {
   const t = (parlerState.review?.retakes || []).find(x => x.at === at);
   if (!t) return;
-  const items = [...t.items.filter(x => x.status === 'repeated'), ...(t.fresh || [])]
+  const items = [...t.items.filter(x => x.status === 'repeated'), ...parlerTakeNew(t).filter(c => !c.misheard)]
     .map(c => ({ french: c.better, english: c.english || '', type: 'sentence', note: c.why || '' }));
   const n = items.length ? parlerAddMined(items, 'Parler · Redire') : 0;
   if (btn) { btn.textContent = n ? `✓ Added ${n}` : '✓ Already in Mes expressions'; btn.disabled = true; }
@@ -9168,7 +9272,7 @@ function parlerTakeToSRS(at, btn) {
 function renderParlerRetell(R) {
   if (R.passage || !R.transcript || R.busy) return '';
   const head = `<div style="font-size:15px;font-weight:600;color:var(--text);margin-top:18px;padding-top:14px;border-top:1px solid var(--border)">🔁 Redire <span style="font-weight:400;font-size:12px;color:var(--text3)">· retell it from an outline</span></div>`;
-  if (!R.outline || !R.outline.length) return head + `<div style="font-size:12px;color:var(--text3);margin:4px 0 8px">Needs the corrected version first.</div>`;
+  if (!R.outline || !R.outline.length) return head + `<div style="font-size:12px;color:var(--text3);margin:4px 0 8px">${R.making ? 'The outline is on its way.' : R.corrected ? '<a href="#" onclick="parlerMakeCorrected();return false" style="color:var(--blue)">Write the outline</a>' : 'Needs the corrected transcript first.'}</div>`;
   const lang = state._parler_outline_lang === 'en' ? 'en' : 'fr';
   const rec = parlerState.recording && parlerState.retakeFor === R.at;
   const lim = parlerState.retakeLimit || 300;
@@ -9184,38 +9288,48 @@ function renderParlerRetell(R) {
     ? `<div style="display:flex;align-items:center;gap:12px;margin-top:12px">
         <span id="parlerRetellClock" style="font-variant-numeric:tabular-nums;font-size:22px;font-weight:600;color:var(--coral)">${parlerFmt(lim - parlerState.elapsed)}</span>
         <button class="btn" style="border-color:var(--coral);color:var(--coral)" onclick="parlerStopRec()">■ Stop</button></div>`
-    : T && T.busy ? `<div style="font-size:13px;color:var(--purple);margin-top:10px">⟳ <span id="parlerRetellStatus">${parlerEsc(T.status)}</span></div>`
+    : T && T.busy && !T.at ? `<div style="font-size:13px;color:var(--purple);margin-top:10px">⟳ <span id="parlerRetellStatus">${parlerEsc(T.status)}</span></div>`
     : `<div style="display:flex;align-items:center;gap:10px;margin-top:12px;flex-wrap:wrap">
-        <button class="btn btn-primary" onclick="parlerStartRetell()" ${parlerState.recording ? 'disabled' : ''}>● Retell it</button>
+        <button class="btn btn-primary" onclick="parlerStartRetell()" ${parlerState.recording || (T && T.busy) ? 'disabled' : ''}>● Retell it</button>
         <span style="font-size:11px;color:var(--text3)">Outline in <a href="#" onclick="parlerOutlineLang('fr');return false" style="color:${lang === 'fr' ? 'var(--text)' : 'var(--text3)'}">français</a> · <a href="#" onclick="parlerOutlineLang('en');return false" style="color:${lang === 'en' ? 'var(--text)' : 'var(--text3)'}">English</a></span></div>`;
-  const intro = rec ? '' : `<div style="font-size:12px;color:var(--text3);margin-top:4px;line-height:1.5">Study the corrected version above as long as you like. When you start, the transcripts disappear — tell it again from these points, working in the corrected sentences. Tap “cue” on a point only if you’re stuck.</div>`;
+  const intro = rec ? '' : `<div style="font-size:12px;color:var(--text3);margin-top:4px;line-height:1.5">Study the corrected transcript above as long as you like. When you start, the transcripts disappear — tell it again from these points, working in the corrected sentences. Tap “cue” on a point only if you’re stuck.</div>`;
   const takes = (R.retakes || []).map((t, k) => {
-    const fixed = t.items.filter(x => x.status === 'fixed').length, rep = t.items.filter(x => x.status === 'repeated').length;
-    const asked = fixed + rep, open = R.openTake === t.at;
+    const fixed = t.items.filter(x => x.status === 'fixed'), rep = t.items.filter(x => x.status === 'repeated'), fresh = parlerTakeNew(t);
+    const toLearn = rep.length + fresh.filter(c => !c.misheard).length, open = R.openTake === t.at;
+    const mine = T && T.at === t.at, reviewed = t.corrections || t.items.length || t.fresh;
     const row = (x, col, label) => `<div style="padding:6px 0;border-top:1px solid var(--border);font-size:13px">
         <span style="font-size:10px;color:${col};text-transform:uppercase;letter-spacing:.05em">${label}</span>
         <span style="color:var(--green);font-family:'Playfair Display',serif;font-style:italic;margin-left:4px">${parlerEsc(x.better)}</span>
         ${x.heard ? `<div style="font-size:12px;color:var(--text2);margin-top:2px">You said: « ${parlerEsc(x.heard)} »</div>` : ''}
-        ${x.why && label !== 'Fixed' ? `<div style="font-size:12px;color:var(--text3)">${parlerEsc(x.why)}</div>` : ''}</div>`;
+        ${x.why && label !== 'Fixed' ? `<div style="font-size:12px;color:var(--text3)">${parlerEsc(x.why)}${x.misheard ? ` <span style="color:var(--amber)">· The transcriber may have mis-heard this.</span>` : ''}</div>` : ''}</div>`;
+    const sub = txt => `<div style="font-size:13px;font-weight:600;color:var(--text);margin:14px 0 6px">${txt}</div>`;
+    const redo = t.corrected || !t.transcript ? '' : `<div style="margin:4px 0 10px">
+        ${mine && T.busy ? `<div style="font-size:13px;color:var(--purple)">⟳ <span id="parlerRetellStatus">${parlerEsc(T.status)}</span></div>`
+          : `<button class="btn btn-primary" style="font-size:12px" onclick="parlerReviewTakeAt(${t.at})" ${T && T.busy || parlerState.recording ? 'disabled' : ''}>✨ ${reviewed ? 'Corrected transcript + new summary' : 'Review this take'}</button>`}
+        ${mine && T.err ? `<div style="font-size:12px;color:var(--coral);margin-top:6px">${parlerEsc(T.err)}</div>` : ''}</div>`;
     const detail = open ? `<div style="margin-top:8px">
-        ${t.overall ? `<div style="font-size:13px;color:var(--text);line-height:1.5;margin-bottom:8px">${parlerEsc(t.overall)}</div>` : ''}
-        <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:8px">
+        ${redo}
+        ${parlerSummaryHTML(R, t)}
+        <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:8px 0">
           <span style="font-size:11px;color:var(--text3)">First take</span> ${paPlayBtn(R.recId, 'Play') || '<span style="font-size:11px;color:var(--text3)">(not saved)</span>'}
           <span style="font-size:11px;color:var(--text3);margin-left:6px">This take</span> ${paPlayBtn(t.recId, 'Play')}</div>
-        ${t.items.filter(x => x.status === 'repeated').map(x => row(x, 'var(--coral)', 'Came back')).join('')}
-        ${(t.fresh || []).map(x => row({ ...x, heard: x.said }, 'var(--amber)', 'New')).join('')}
-        ${t.items.filter(x => x.status === 'fixed').map(x => row(x, 'var(--green)', 'Fixed')).join('')}
-        ${rep + (t.fresh || []).length ? `<button class="btn" style="font-size:11px;margin-top:8px" onclick="parlerTakeToSRS(${t.at},this)">+ Add the ${rep + (t.fresh || []).length} to work on to Mes expressions</button>` : ''}
-        <details style="margin-top:8px"><summary style="font-size:12px;color:var(--text3);cursor:pointer">Transcript of this take</summary>
-          <div style="font-size:13px;color:var(--text2);line-height:1.55;margin-top:6px">${parlerEsc(t.transcript)}</div></details>
+        ${t.corrected ? parlerTranscriptHTML(R, t) : ''}
+        ${rep.length + fresh.length ? sub('What went wrong') : ''}
+        ${rep.map(x => row(x, 'var(--coral)', 'Came back')).join('')}
+        ${fresh.map(x => row({ ...x, heard: x.said }, 'var(--amber)', 'New')).join('')}
+        ${toLearn ? `<button class="btn" style="font-size:11px;margin-top:8px" onclick="parlerTakeToSRS(${t.at},this)">+ Add the ${toLearn} to work on to Mes expressions</button>` : ''}
+        ${fixed.length ? sub('What you fixed') : ''}
+        ${fixed.map(x => row(x, 'var(--green)', 'Fixed')).join('')}
+        ${t.corrected || !t.transcript ? '' : `<details style="margin-top:8px"><summary style="font-size:12px;color:var(--text3);cursor:pointer">Transcript of this take</summary>
+          <div style="font-size:13px;color:var(--text2);line-height:1.55;margin-top:6px">${parlerEsc(t.transcript)}</div></details>`}
       </div>` : '';
     return `<div style="background:var(--surface2);border-radius:var(--radius-sm);padding:10px 12px;margin-top:8px">
       <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;cursor:pointer" onclick="parlerOpenTake(${t.at})">
         <span style="font-size:13px;color:var(--text)">Take ${R.retakes.length - k + 1} · ${new Date(t.at).toLocaleDateString('fr-FR', { day:'numeric', month:'short' })}</span>
-        <span style="font-size:12px"><span style="color:var(--green)">${fixed}/${asked || 0} fixed</span>${rep ? ` · <span style="color:var(--coral)">${rep} came back</span>` : ''}${(t.fresh || []).length ? ` · <span style="color:var(--amber)">${t.fresh.length} new</span>` : ''} <span style="color:var(--text3)">${open ? '▴' : '▾'}</span></span>
+        <span style="font-size:12px">${reviewed ? `<span style="color:var(--green)">${fixed.length}/${fixed.length + rep.length} fixed</span>${rep.length ? ` · <span style="color:var(--coral)">${rep.length} came back</span>` : ''}${fresh.length ? ` · <span style="color:var(--amber)">${fresh.length} new</span>` : ''}` : `<span style="color:var(--text3)">${mine && T.busy ? 'reviewing…' : 'not reviewed yet'}</span>`} <span style="color:var(--text3)">${open ? '▴' : '▾'}</span></span>
       </div>${detail}</div>`;
   }).join('');
-  return head + intro + outline + controls + (T && T.err ? `<div style="font-size:12px;color:var(--coral);margin-top:8px">${parlerEsc(T.err)}</div>` : '') + takes;
+  return head + intro + outline + controls + (T && T.err && !T.at ? `<div style="font-size:12px;color:var(--coral);margin-top:8px">${parlerEsc(T.err)}</div>` : '') + takes;
 }
 
 // Before/after panel (shown above the corrections list)
@@ -9223,20 +9337,41 @@ function renderParlerBeforeAfter(R) {
   if (R.passage || !R.transcript || R.busy) return '';
   if (!R.corrected) {
     return `<div style="margin:12px 0;padding:10px 12px;background:var(--surface2);border-radius:var(--radius-sm);font-size:13px">
-      ${R.making ? `<span style="color:var(--purple)">⟳ Writing the corrected version and an outline…</span>`
-        : `<button class="btn btn-primary" style="font-size:12px" onclick="parlerMakeCorrected()">✨ Corrected version + outline to retell it</button>`}
+      ${R.making ? `<span style="color:var(--purple)">⟳ Writing your corrected transcript and an outline…</span>`
+        : `<button class="btn btn-primary" style="font-size:12px" onclick="parlerMakeCorrected()">✨ Corrected transcript + outline to retell it</button>`}
       ${R.makeErr ? `<div style="color:var(--coral);font-size:12px;margin-top:6px">${parlerEsc(R.makeErr)}</div>` : ''}</div>`;
   }
   if (parlerState.recording && parlerState.retakeFor === R.at) return ''; // hidden while retelling
-  const v = R.view || 'marked';
-  const tab = (id, label) => `<button onclick="parlerSetView('${id}')" style="font-size:11px;padding:3px 10px;border-radius:12px;border:1px solid ${v === id ? 'var(--green)' : 'var(--border)'};background:${v === id ? 'var(--green-dim)' : 'none'};color:${v === id ? 'var(--text)' : 'var(--text3)'};cursor:pointer">${label}</button>`;
-  const body = v === 'original' ? parlerEsc(R.transcript) : v === 'corrected' ? parlerEsc(R.corrected) : parlerDiffHTML(R.transcript, R.corrected);
-  return `<div style="margin:12px 0">
-    <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">${tab('marked', 'Changes marked')}${tab('corrected', 'Corrected')}${tab('original', 'What you said')}
-      <span style="margin-left:auto">${paPlayBtn(R.recId, 'Play your recording')}</span></div>
-    <div style="font-size:14px;line-height:1.7;color:var(--text);margin-top:10px;max-height:340px;overflow:auto;padding:10px 12px;background:var(--surface2);border-radius:var(--radius-sm)">${body}</div>
-    <div style="margin-top:6px;font-size:11px"><a href="#" onclick="parlerMakeCorrected();return false" style="color:var(--text3)">↻ Rewrite corrected version</a></div>
+  return `<div style="margin:16px 0">${parlerTranscriptHTML(R)}
+    <div style="margin-top:6px;font-size:11px">${R.making ? '<span style="color:var(--purple)">⟳ Writing it again…</span>' : '<a href="#" onclick="parlerMakeCorrected();return false" style="color:var(--text3)">↻ Rewrite corrected transcript</a>'}
+      ${R.makeErr ? `<div style="color:var(--coral);font-size:12px;margin-top:6px">${parlerEsc(R.makeErr)}</div>` : ''}</div>
   </div>`;
+}
+// The whole talk, corrected. t: a retelling of R; none = the first take
+function parlerTranscriptHTML(R, t) {
+  const o = t || R, v = (t ? R.takeView?.[t.at] : R.view) || 'corrected';
+  const tab = (id, label) => `<button onclick="parlerSetView('${id}'${t ? ',' + t.at : ''})" style="font-size:12px;padding:5px 11px;border-radius:14px;border:1px solid ${v === id ? 'var(--green)' : 'var(--border)'};background:${v === id ? 'var(--green-dim)' : 'none'};color:${v === id ? 'var(--text)' : 'var(--text3)'};cursor:pointer;font-family:Inter,sans-serif">${label}</button>`;
+  const body = v === 'original' ? parlerEsc(o.transcript) : v === 'marked' ? parlerDiffHTML(o.transcript, o.corrected) : parlerEsc(o.corrected);
+  return `<div style="display:flex;align-items:center;gap:8px;margin-bottom:8px"><span style="font-size:15px;font-weight:600;color:var(--text);flex:1">📝 ${t ? 'This take, corrected' : 'Your talk, corrected'}</span>${t ? '' : paPlayBtn(R.recId, 'Play your recording')}</div>
+    <div style="display:flex;gap:6px;flex-wrap:wrap">${tab('corrected', 'Corrected')}${tab('marked', 'Changes marked')}${tab('original', 'What you said')}</div>
+    <div style="font-size:15px;line-height:1.7;color:var(--text);margin-top:10px;padding:10px 12px;background:var(--${t ? 'surface' : 'surface2'});border-radius:var(--radius-sm);white-space:${v === 'marked' ? 'normal' : 'pre-line'}">${body}</div>`;
+}
+// What went right, what to work on. Same card for the first take and each retelling
+function parlerSummaryHTML(R, t) {
+  const o = t || R, focus = o.focus || [], right = o.right || [], good = o.good || [];
+  if (!focus.length && !o.overall && !right.length && !good.length) return '';
+  const canPractise = !R.busy && !R.passage && !parlerState.recording && (state._parler_reviews || []).some(x => x.at === R.at) && prItemsOf(R).length > 0;
+  const sub = txt => `<div style="font-size:13px;font-weight:600;color:var(--text);margin-top:12px">${txt}</div>`;
+  return `<div style="background:var(--${t ? 'surface' : 'surface2'});border-radius:var(--radius-sm);padding:12px 14px;margin:12px 0">
+      ${o.overall ? `<div style="font-size:13px;color:var(--text);line-height:1.5">${parlerEsc(o.overall)}</div>` : ''}
+      ${right.length || good.length ? sub('What went right') : ''}
+      ${right.map(x => `<div style="font-size:13px;color:var(--text2);line-height:1.5;margin-top:5px;padding-left:18px;text-indent:-18px"><span style="display:inline-block;width:18px;text-indent:0;color:var(--green)">✓</span>${parlerEsc(x)}</div>`).join('')}
+      ${good.length ? `<div style="margin-top:6px;font-size:12px;color:var(--text3);line-height:1.5">Bien dit : ${good.map(g => `<span style="color:var(--green);font-style:italic">« ${parlerEsc(g)} »</span>`).join(' · ')}</div>` : ''}
+      ${focus.length ? sub('What to work on') : ''}
+      ${focus.map((f, i) => `<div style="font-size:13px;margin-top:6px;line-height:1.5"><strong style="color:var(--green)">${i + 1}. ${parlerEsc(f.title)}</strong> <span style="color:var(--text2)">— ${parlerEsc(f.detail)}</span>
+        ${canPractise ? `<div><button class="btn" style="font-size:12px;padding:4px 11px;margin:6px 0 4px" onclick="prStart({at:${R.at},${t ? `take:${t.at},` : ''}focus:${i}})">Practise this →</button></div>` : ''}</div>`).join('')}
+      ${canPractise && !t ? `<button class="btn btn-primary" style="font-size:13px;margin-top:10px" onclick="prStart({at:${R.at}})">🎯 Practise this review</button>` : ''}
+    </div>`;
 }
 
 // Earlier talks saved to Drive that haven't been corrected yet
@@ -9320,13 +9455,7 @@ function renderParlerReview() {
   }
   const retellRec = parlerState.recording && parlerState.retakeFor === R.at;
   const kindColor = { grammar:'var(--purple)', article:'var(--purple)', pronoun:'var(--purple)', agreement:'var(--purple)', gender:'var(--purple)', tense:'var(--purple)', preposition:'var(--purple)', 'word order':'var(--purple)', vocab:'var(--blue)', anglicism:'var(--amber)', phrasing:'var(--text3)' };
-  const canPractise = !R.busy && !R.passage && !parlerState.recording && (state._parler_reviews || []).some(x => x.at === R.at) && prItemsOf(R).length > 0;
-  const focus = (R.focus || []).length || R.overall ? `<div style="background:var(--surface2);border-radius:var(--radius-sm);padding:12px 14px;margin:12px 0">
-      ${R.overall ? `<div style="font-size:13px;color:var(--text);line-height:1.5;margin-bottom:${(R.focus || []).length ? '10px' : '0'}">${parlerEsc(R.overall)}</div>` : ''}
-      ${(R.focus || []).map((f, i) => `<div style="font-size:13px;margin-top:6px;line-height:1.5"><strong style="color:var(--green)">${i + 1}. ${parlerEsc(f.title)}</strong> <span style="color:var(--text2)">— ${parlerEsc(f.detail)}</span>
-        ${canPractise ? `<div><button class="btn" style="font-size:12px;padding:4px 11px;margin:6px 0 4px" onclick="prStart({at:${R.at},focus:${i}})">Practise this →</button></div>` : ''}</div>`).join('')}
-      ${canPractise ? `<button class="btn btn-primary" style="font-size:13px;margin-top:10px" onclick="prStart({at:${R.at}})">🎯 Practise this review</button>` : ''}
-    </div>` : '';
+  const focus = parlerSummaryHTML(R);
   const list = (R.corrections || []).map((c, i) => `<div style="padding:10px 0;border-top:1px solid var(--border)">
       <div style="display:flex;justify-content:space-between;gap:8px;align-items:baseline">
         <div style="font-size:13px;color:var(--coral)"><span style="font-size:10px;color:var(--text3);letter-spacing:.05em;text-transform:uppercase">${R.passage ? 'Heard as' : 'You said'}</span> ${parlerEsc(c.said)}</div>
@@ -9339,7 +9468,6 @@ function renderParlerReview() {
         <div style="font-size:12px;color:var(--text2);line-height:1.45">${parlerEsc(c.why)}${c.misheard ? ` <span style="color:var(--amber)">· The transcriber may have mis-heard this — worth checking your pronunciation.</span>` : ''}</div>
         <button class="btn" style="font-size:10px;padding:2px 8px;white-space:nowrap" onclick="parlerAddCorrection(${i},this)">+ SRS</button>
       </div></div>`).join('');
-  const good = (R.good || []).length ? `<div style="margin-top:10px;font-size:12px;color:var(--text3)">Bien dit : ${R.good.map(g => `<span style="color:var(--green);font-style:italic">« ${parlerEsc(g)} »</span>`).join(' · ')}</div>` : '';
   const stuckNote = !R.busy && (R.stuck || []).length ? `<div style="font-size:12px;color:var(--blue);margin-top:10px">↓ ${R.stuck.length} word${R.stuck.length > 1 ? 's' : ''} you reached for ${R.stuck.length > 1 ? 'are' : 'is'} waiting in “Où j'ai bloqué” below — tick and add to your SRS.</div>` : '';
   return `<div id="parlerReview" class="day-panel" style="padding:1.1rem 1.2rem;margin-bottom:1rem">
     <div style="display:flex;justify-content:space-between;align-items:baseline;gap:8px">
@@ -9353,7 +9481,6 @@ function renderParlerReview() {
     ${retellRec ? '' : focus}
     ${renderParlerBeforeAfter(R)}
     ${retellRec ? '' : list ? `<div style="margin-top:8px">${list}</div>` : (!R.busy && R.transcript && !R.error ? `<div style="font-size:13px;color:var(--green);margin-top:10px">Nothing to correct — très bien !</div>` : '')}
-    ${retellRec ? '' : good}
     ${retellRec ? '' : stuckNote}
     ${R.transcript && !retellRec ? `<details style="margin-top:12px"><summary style="font-size:12px;color:var(--text3);cursor:pointer">Transcript — fix anything the transcriber mis-heard, then re-correct</summary>
       <textarea id="parlerTranscript" style="width:100%;min-height:140px;margin-top:8px;background:var(--surface2);color:var(--text);border:1px solid var(--border);border-radius:var(--radius-sm);padding:10px;font-family:Inter,sans-serif;font-size:13px;line-height:1.5;box-sizing:border-box;resize:vertical">${parlerEsc(R.transcript)}</textarea>
