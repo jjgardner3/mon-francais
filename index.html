@@ -613,13 +613,13 @@ function supaMergeCloud(row) {
   const before = sig();
   if (Object.keys(state).length === 0 || (cs._savedAt || 0) > (state._savedAt || 0)) {
     // Cloud copy is newer: take its non-list keys
-    Object.keys(cs).forEach(k => { if (!['_mined', '_vocab2', '_parler_reviews', '_parler_audio'].includes(k)) state[k] = cs[k]; });
+    Object.keys(cs).forEach(k => { if (!['_mined', '_vocab2', '_parler_reviews', '_parler_audio', '_parler_practice'].includes(k)) state[k] = cs[k]; });
   }
   state._mined  = syncMergeList(state._mined, cs._mined, syncKeyMined, b.mined, w => pkKey(w.french));
   state._vocab2 = syncMergeSRS(state._vocab2, cs._vocab2);
   // Parler: corrected talks (with retakes) and saved-recording records
-  state._parler_reviews = syncMergeList(state._parler_reviews, cs._parler_reviews, r => String(r.at), b.reviews, null, r => r.updatedAt || 0)
-    .sort((x, y) => y.at - x.at).slice(0, 15);
+  state._parler_reviews = parlerTrimReviews(syncMergeList(state._parler_reviews, cs._parler_reviews, r => String(r.at), b.reviews, null, r => r.updatedAt || 0));
+  state._parler_practice = syncMergeSRS(state._parler_practice, cs._parler_practice);
   const pa = { ...(cs._parler_audio || {}) };
   Object.entries(state._parler_audio || {}).forEach(([id, m]) => { const c = pa[id]; pa[id] = c && c.driveId && !m.driveId ? c : m; });
   state._parler_audio = pa;
@@ -7965,7 +7965,7 @@ const PARLER_STT_PROMPT = "Transcription mot à mot d'un apprenant américain qu
 const PARLER_HALLUCINATIONS = /(sous-titr[^.!?]*amara\.org[^.!?]*[.!?]?|sous-titrage[^.!?]*[.!?]?|merci d'avoir regardé[^.!?]*[.!?]?|abonnez-vous[^.!?]*[.!?]?)/gi;
 
 function parlerRenderReview() {
-  if (activeTab !== 'parler') return;
+  if (activeTab !== 'parler' || prState) return; // don't redraw under a practice set
   const el = document.getElementById('parlerReview');
   if (el) el.outerHTML = renderParlerReview(); else renderContent();
 }
@@ -8148,7 +8148,7 @@ Transcript:
 """${seg}"""
 
 Respond ONLY with valid JSON, no markdown:
-{"corrections":[{"said":"the exact words from the transcript — a short excerpt, just enough for context","better":"how a native speaker would say it","english":"English meaning of the corrected version","why":"one short explanation in English, max 20 words","kind":"grammar|vocab|gender|agreement|tense|preposition|word order|anglicism|phrasing","misheard":false}],"stuck":[{"input":"what they said or tried (incl. English)","french":"natural French (nouns with article, verbs in the infinitive)","english":"meaning","type":"noun|verb|adjective|adverb|expression|sentence","example":"short natural French example sentence","note":"max 15 words, or empty"}],"good":["up to 2 exact phrases from this part they said well, or none"]}`;
+{"corrections":[{"said":"the exact words from the transcript — a short excerpt, just enough for context","better":"how a native speaker would say it","english":"English meaning of the corrected version","why":"one short explanation in English, max 20 words","kind":"article|gender|agreement|tense|preposition|pronoun|word order|vocab|anglicism|phrasing|grammar","misheard":false}],"stuck":[{"input":"what they said or tried (incl. English)","french":"natural French (nouns with article, verbs in the infinitive)","english":"meaning","type":"noun|verb|adjective|adverb|expression|sentence","example":"short natural French example sentence","note":"max 15 words, or empty"}],"good":["up to 2 exact phrases from this part they said well, or none"]}`;
       const text = await parlerStreamAI(p, 4000);
       results[k] = parlerParseJSON(text, '{', '}');
       done++; merge();
@@ -8159,8 +8159,8 @@ Respond ONLY with valid JSON, no markdown:
     if (R.corrections.length) {
       R.status = 'Picking out what to focus on…'; parlerReviewStatus(R.status);
       try {
-        const list = R.corrections.slice(0, 60).map(c => `- [${c.kind}] "${c.said}" → "${c.better}"`).join('\n');
-        const t = await parlerStreamAI(`An intermediate learner of French just spoke for a few minutes. Here are the corrections a tutor made:\n${list}\n\nIdentify the 3 most useful patterns to work on (recurring or high-impact), and write a short, honest, encouraging overall comment.\nRespond ONLY with valid JSON, no markdown:\n{"overall":"2 sentences in English","focus":[{"title":"short name of the pattern","detail":"1–2 sentences in English with a correct French example"}]}`, 900);
+        const list = R.corrections.slice(0, 60).map((c, i) => `${i + 1}. [${c.kind}] "${c.said}" → "${c.better}"`).join('\n');
+        const t = await parlerStreamAI(`An intermediate learner of French just spoke for a few minutes. Here are the corrections a tutor made:\n${list}\n\nIdentify the 3 most useful patterns to work on (recurring or high-impact), and write a short, honest, encouraging overall comment.\nRespond ONLY with valid JSON, no markdown:\n{"overall":"2 sentences in English","focus":[{"title":"short name of the pattern","detail":"1–2 sentences in English with a correct French example","nums":[numbers of the corrections above that show this pattern]}]}`, 900);
         const s = parlerParseJSON(t, '{', '}');
         R.overall = s.overall || ''; R.focus = s.focus || [];
       } catch {}
@@ -8174,7 +8174,7 @@ Respond ONLY with valid JSON, no markdown:
     }
     R.busy = false; R.status = '';
     parlerSaveReview(R);
-    renderContent();
+    if (!prState) renderContent();
     parlerMakeCorrected();
   } catch (e) {
     merge();
@@ -8387,14 +8387,434 @@ function paDriveBarHTML() {
 }
 
 // ══ Parler: saving reviews ══════════════════════════════════════════
-const PARLER_REVIEW_KEEP = 15;
+// The newest 15 are kept whole. Older ones keep their corrections and the points
+// to work on (what practice needs) but drop the long transcripts, up to 60.
+const PARLER_REVIEW_KEEP = 60, PARLER_REVIEW_FULL = 15;
+function parlerTrimReviews(list) {
+  return [...list].sort((a, b) => b.at - a.at).slice(0, PARLER_REVIEW_KEEP).map((r, i) => {
+    if (i < PARLER_REVIEW_FULL || r.slim) return r;
+    const { transcript, corrected, outline, stuck, retakes, ...keep } = r;
+    return { ...keep, slim:true, ...(retakes ? { retakes:retakes.map(({ transcript, ...t }) => t) } : {}) };
+  });
+}
 function parlerSaveReview(R) {
   const keys = ['at','title','prompt','passage','transcript','corrections','stuck','good','focus','overall','recId','secs','corrected','outline','retakes'];
   const o = {}; keys.forEach(k => { if (R[k] !== undefined) o[k] = R[k]; });
   o.at = o.at || Date.now(); R.at = o.at; o.updatedAt = Date.now();
-  state._parler_reviews = [o, ...(state._parler_reviews || []).filter(x => x.at !== o.at)]
-    .sort((a, b) => b.at - a.at).slice(0, PARLER_REVIEW_KEEP);
+  state._parler_reviews = parlerTrimReviews([o, ...(state._parler_reviews || []).filter(x => x.at !== o.at)]);
   saveState(state);
+}
+
+// ══ Parler: À retravailler (practice from your reviews) ═════════════
+// Every correction in a saved review becomes something to produce again: you
+// get the English, you say or type the French. The set favours the kinds of
+// slip that come up in several talks, then adds new sentences on the same
+// points, so you practise the pattern and not just the sentence you got wrong.
+// Progress lives in state._parler_practice = { key: { seen, ok, step, due, at,
+// off?, it? } }; `it` keeps a new sentence you missed, so it can come back.
+const PR_FAMS = [
+  { id:'prep',   label:'Prépositions',          en:'à, de, sur, en, jusqu’à…' },
+  { id:'art',    label:'Articles',              en:'un, le, du, des' },
+  { id:'accord', label:'Genre et accord',       en:'masculine, feminine, plural' },
+  { id:'mots',   label:'Le mot juste',          en:'the exact word' },
+  { id:'temps',  label:'Temps des verbes',      en:'choosing the tense' },
+  { id:'pron',   label:'Que, qui, ce que',      en:'linking words and pronouns' },
+  { id:'ordre',  label:'Ordre des mots',        en:'word order' },
+  { id:'phrase', label:'Tournures naturelles',  en:'how a French person would put it' },
+  { id:'gram',   label:'Autres points',         en:'other grammar' },
+];
+const PR_KIND = { preposition:'prep', article:'art', gender:'accord', agreement:'accord', vocab:'mots', anglicism:'mots', tense:'temps', pronoun:'pron', 'word order':'ordre', phrasing:'phrase' };
+const PR_STEPS = [1, 3, 7, 16, 35]; // days until a sentence you got right comes back
+const PR_DAY = 86400000;
+let prState = null; // the set in progress, or null
+let _prRec = null, _prStream = null;
+
+function prFam(id) { return PR_FAMS.find(f => f.id === id) || PR_FAMS[PR_FAMS.length - 1]; }
+// "grammar" is a catch-all in the reviews: read the explanation to see what it was about
+function prFamOf(c) {
+  if (PR_KIND[c.kind]) return PR_KIND[c.kind];
+  const w = String(c.why || '').toLowerCase();
+  if (/elide|elision/.test(w)) return 'gram';
+  if (/\barticles?\b|determiner|partitive|countable/.test(w)) return 'art';
+  if (/pronoun|['‘’]ce que['‘’]|['‘’]qui['‘’]/.test(w)) return 'pron';
+  if (/tense|infinitive|subjunctive|passé composé|imparfait/.test(w)) return 'temps';
+  if (/preposition/.test(w)) return 'prep';
+  if (/masculine|feminine|plural|agree/.test(w)) return 'accord';
+  return 'gram';
+}
+function prFamsOfFocus(f) {
+  const t = String(f.title || '').toLowerCase(), out = [];
+  const add = (re, id) => { if (re.test(t)) out.push(id); };
+  add(/preposition/, 'prep'); add(/article|determiner/, 'art'); add(/agreement|gender/, 'accord');
+  add(/vocab|\bwords?\b(?! order)|false friend|anglicism/, 'mots');
+  add(/tense|passé|imparfait|subjun|subjonc|infiniti/, 'temps');
+  add(/pronoun|relative|connector|\bque\b|\bqui\b|\bdont\b/, 'pron');
+  add(/word order/, 'ordre'); add(/phrasing|natural|idiom|c['’]est/, 'phrase');
+  return out;
+}
+// "a / b" in a correction means either is fine
+function prAlts(fr) {
+  const parts = String(fr || '').replace(/\([^)]*\)/g, ' ').split(' / ').map(s => s.trim()).filter(Boolean);
+  const longest = Math.max(0, ...parts.map(p => p.split(/\s+/).length));
+  return parts.filter(p => p.split(/\s+/).length >= longest * 0.6);
+}
+function prNorm(s) { return rpNormLite(String(s || '').replace(/œ/gi, 'oe').replace(/[-–—…()]/g, ' ')); }
+function prBare(s) { return prNorm(s).normalize('NFD').replace(/[\u0300-\u036f]/g, ''); }
+function prKey(fr) { const s = prNorm(fr); let h = 5381; for (let i = 0; i < s.length; i++) h = ((h * 33) ^ s.charCodeAt(i)) >>> 0; return 'p' + h.toString(36) + s.length.toString(36); }
+function prLog() { return state._parler_practice || (state._parler_practice = {}); }
+
+// Corrections worth practising from one review. Left out: words the transcriber
+// probably mis-heard, and "corrections" that changed nothing.
+function prItemsOf(R) {
+  if (!R || R.passage) return [];
+  const out = [];
+  const add = (c, extra) => {
+    const fr = String(c.better || '').trim(), en = String(c.english || '').trim();
+    if (!fr || !en || c.misheard || prNorm(fr) === prNorm(c.said)) return;
+    out.push({ key:prKey(fr), fr, en, said:c.said || '', why:c.why || '', fam:prFamOf(c), at:R.at, ...extra });
+  };
+  (R.corrections || []).forEach((c, i) => add(c, { i }));
+  (R.retakes || []).forEach(t => {
+    (t.fresh || []).forEach(c => add(c));
+    (t.items || []).filter(x => x.status === 'repeated').forEach(x => { const k = prKey(x.better); out.filter(o => o.key === k).forEach(o => { o.repeated = true; }); });
+  });
+  return out;
+}
+function prUnique(list) { const seen = new Set(); return list.filter(x => !seen.has(x.key) && seen.add(x.key)); }
+function prReviews() { return (state._parler_reviews || []).filter(r => !r.passage); }
+// Which kinds of slip come up, in how many talks
+function prPatterns() {
+  const talks = prReviews().map(r => ({ r, items:prItemsOf(r) })).filter(t => t.items.length), log = prLog();
+  const list = PR_FAMS.map(f => {
+    const inTalks = talks.filter(t => t.items.some(x => x.fam === f.id));
+    const items = prUnique(inTalks.flatMap(t => t.items.filter(x => x.fam === f.id))).filter(x => !log[x.key]?.off);
+    return { ...f, talks:inTalks.length, items, learnt:items.filter(x => (log[x.key]?.step || 0) >= 2).length,
+      flagged:talks.filter(t => (t.r.focus || []).some(fo => prFamsOfFocus(fo).includes(f.id))).length };
+  }).filter(p => p.items.length);
+  list.sort((a, b) => b.talks - a.talks || b.flagged - a.flagged || b.items.length - a.items.length);
+  return { total:talks.length, list };
+}
+// The corrections a "pattern to work on" was drawn from
+function prFocusItems(R, f) {
+  const items = prItemsOf(R);
+  if ((f.nums || []).length) { const s = new Set(f.nums.map(n => +n - 1)), hit = items.filter(x => s.has(x.i)); if (hit.length) return hit; }
+  const d = ' ' + prNorm(f.detail) + ' ', fams = prFamsOfFocus(f);
+  const quoted = x => prAlts(x.fr).some(a => {
+    const w = prNorm(a).split(' ');
+    if (w.length < 4) return w.length > 1 && d.includes(' ' + w.join(' ') + ' ');
+    for (let i = 0; i + 4 <= w.length; i++) if (d.includes(' ' + w.slice(i, i + 4).join(' ') + ' ')) return true;
+    return false;
+  });
+  return items.map(x => ({ ...x, quoted:quoted(x) })).filter(x => x.quoted || fams.includes(x.fam));
+}
+
+// scope: {} = everything, { fam } = one pattern, { at } = one review, { at, focus } = one of its points
+function prStart(scope) {
+  if (parlerState.recording) return;
+  scope = scope || {};
+  const log = prLog(), now = Date.now();
+  const R = scope.at ? prReviews().find(r => r.at === scope.at) : null;
+  const F = R && scope.focus != null ? (R.focus || [])[scope.focus] : null;
+  const P = prPatterns(), talksOf = {}; P.list.forEach(p => { talksOf[p.id] = p.talks + p.flagged; });
+  const missedNew = Object.entries(log).filter(([, e]) => e.it && !e.off && (e.step || 0) < 2).map(([key, e]) => ({ key, ...e.it }));
+  let pool = F ? prFocusItems(R, F) : R ? prItemsOf(R) : prReviews().flatMap(prItemsOf);
+  if (scope.fam) pool = pool.filter(x => x.fam === scope.fam);
+  const base = prUnique(pool).filter(x => !log[x.key]?.off); // what the patterns are read from
+  pool = prUnique([...base, ...missedNew.filter(x => R ? false : !scope.fam || x.fam === scope.fam)]);
+  const latest = Math.max(0, ...prReviews().map(r => r.at));
+  const score = x => { const e = log[x.key];
+    return (!e || e.due <= now ? 100 : 0) + (talksOf[x.fam] || 0) * 2 + (e && !e.step ? 6 : 0) + (x.repeated ? 6 : 0) + (x.quoted ? 8 : 0) + (x.at === latest ? 3 : 0) + Math.random() * 4; };
+  pool = pool.map(x => ({ x, s:score(x) })).sort((a, b) => b.s - a.s).map(o => o.x);
+  // Only what's due, unless you asked for one review or pattern and it's all up to date
+  const due = pool.filter(x => !log[x.key] || log[x.key].due <= now);
+  if (due.length || !(R || scope.fam)) pool = due;
+  // In a mixed set, no more than two of any one kind among your own sentences
+  const own = [], per = {};
+  const max = scope.fam || F ? 9 : 2;
+  pool.forEach(x => { if (own.length < 5 && (per[x.fam] || 0) < max) { own.push(x); per[x.fam] = (per[x.fam] || 0) + 1; } });
+  pool.forEach(x => { if (own.length < 5 && !own.includes(x)) own.push(x); });
+  const title = F ? F.title : scope.fam ? prFam(scope.fam).label : R ? 'Review of ' + prDate(R.at) : 'À retravailler';
+  prState = { id:Date.now(), scope, title, queue:own, i:0, draft:'', spoken:false, checking:false, result:null, hint:0, error:'', rec:false, transcribing:false,
+    making:true, makeErr:'', want:own.length ? 3 : 5, done:[], base, focus:F ? [F] : [] };
+  prMakeNew();
+  renderContent(); window.scrollTo(0, 0);
+}
+function prDate(at) { return new Date(at).toLocaleDateString('fr-FR', { day:'numeric', month:'short' }); }
+
+// New sentences on the same points, written while you do the first ones
+async function prMakeNew() {
+  const S = prState; if (!S) return;
+  S.making = true; S.makeErr = '';
+  const fams = [...new Set((S.queue.length ? S.queue : S.base).map(x => x.fam))].slice(0, 4);
+  if (S.scope.fam && !fams.includes(S.scope.fam)) fams.unshift(S.scope.fam);
+  const pats = S.focus.length
+    ? S.focus.map(f => `- ${f.title}: ${f.detail}`)
+    : fams.map(id => `- ${prFam(id).label} (${prFam(id).en})`);
+  const ex = (S.queue.length ? S.queue : S.base).slice(0, 8).map(x => `- [${x.fam}] "${x.said}" → "${x.fr}"${x.why ? ` (${x.why})` : ''}`);
+  try {
+    const d = rpJSON(await parlerCallAI(`An intermediate (B1–B2) English-speaking adult keeps making these mistakes when speaking French.
+
+PATTERNS:
+${pats.join('\n') || '- general accuracy'}
+
+WHAT THEY SAID → WHAT IS CORRECT:
+${ex.join('\n') || '- none'}
+
+Write ${S.want} NEW short sentences for them to say in French from the English, spread over those patterns.
+- Each is something an adult would really say in everyday conversation, 5–12 words.
+- Use different words and situations from the examples: this checks that they can apply the rule elsewhere.
+- Getting it right must depend on the pattern, and the English must lead to one clear French version. No trick questions.
+- Check every French sentence for gender, agreement, elision, tense and prepositions before you answer.
+Respond ONLY with valid JSON, no markdown:
+{"items":[{"en":"English sentence","fr":"correct, natural French","why":"the rule in English, max 20 words","pattern":"${fams.join('|') || 'gram'}"}]}`, 900));
+    if (prState !== S) return;
+    const have = new Set(S.queue.map(x => x.key));
+    (d.items || []).filter(x => x && x.fr && x.en).slice(0, S.want).forEach(x => {
+      const it = { key:prKey(x.fr), fr:String(x.fr), en:String(x.en), why:String(x.why || ''), fam:PR_FAMS.some(f => f.id === x.pattern) ? x.pattern : fams[0] || 'gram', isNew:true };
+      if (!have.has(it.key)) { have.add(it.key); S.queue.push(it); }
+    });
+  } catch (e) { if (prState !== S) return; S.makeErr = e.message || String(e); }
+  S.making = false;
+  if (activeTab !== 'parler') return;
+  // Don't redraw under someone who is typing: only the counter changes
+  const el = document.getElementById('prCount');
+  if (el && document.getElementById('prInput')) el.textContent = prCountText(); else renderContent();
+}
+function prCountText() { const S = prState; return `${Math.min(S.i + 1, S.queue.length)} of ${S.queue.length}${S.making ? '…' : ''}`; }
+function prItem() { return prState && prState.queue[prState.i]; }
+
+function prRecord(it, ok, stepUp) {
+  const log = prLog(), e = { ...(log[it.key] || { seen:0, ok:0, step:0 }) }, now = Date.now();
+  e.seen++; e.at = now;
+  if (ok) e.ok++;
+  if (!it.retry) {
+    if (stepUp) { e.due = now + PR_STEPS[Math.min(e.step || 0, PR_STEPS.length - 1)] * PR_DAY; e.step = (e.step || 0) + 1; }
+    else { if (!ok) e.step = 0; e.due = now + PR_DAY; }
+    // "tomorrow" means from the morning, not 24 hours later
+    const d = new Date(e.due); d.setHours(4, 0, 0, 0); e.due = d.getTime();
+  }
+  if (it.isNew && (!ok || e.it)) e.it = { fr:it.fr, en:it.en, why:it.why, fam:it.fam };
+  if (it.isNew && ok && !e.it) return; // new sentence, right first time: nothing to bring back
+  log[it.key] = e; saveState(state);
+}
+function prFinishItem(verdict, feedback, corrected) {
+  const S = prState, it = prItem(); if (!it) return;
+  S.checking = false;
+  S.result = { verdict, feedback:feedback || '', corrected:corrected || '' };
+  S.before = JSON.stringify(prLog()[it.key] || null); // so "Count it as right" can undo
+  prRecord(it, verdict === 'right' || verdict === 'close', verdict === 'right');
+  S.done.push({ it, verdict, answer:S.draft });
+  // Missed: it comes back once more at the end of this set
+  if (verdict === 'wrong' && !it.retry) S.queue.push({ ...it, retry:true });
+  if (activeTab !== 'parler') return;
+  renderContent();
+  const say = prAlts(it.fr)[0] || it.fr;
+  setTimeout(() => { if (prState === S && S.result) speakFrenchHQ(say, document.getElementById('prPlay')); }, 80);
+}
+async function prCheck() {
+  const S = prState, it = prItem(); if (!S || !it || S.checking || S.result) return;
+  const el = document.getElementById('prInput'), t = ((el && el.value) || S.draft || '').trim();
+  if (!t) return;
+  S.draft = t; S.error = '';
+  const alts = prAlts(it.fr);
+  if (alts.some(a => prNorm(a) === prNorm(t))) return prFinishItem('right');
+  if (!S.spoken && alts.some(a => prBare(a) === prBare(t))) return prFinishItem('close', 'Right words. Check the accents.', it.fr);
+  S.checking = true; renderContent();
+  try {
+    const d = rpJSON(await parlerCallAI(`You are a friendly, precise French tutor. An intermediate (B1–B2) learner is practising a point they get wrong when speaking.
+
+TO SAY IN FRENCH: "${it.en}"
+A GOOD ANSWER: « ${it.fr} »${it.said ? `\nWHAT THEY SAID BEFORE: « ${it.said} »` : ''}
+THE POINT: ${it.why || prFam(it.fam).label}
+THEIR ANSWER NOW: « ${t} »${S.spoken ? '\nThey spoke it and it was transcribed automatically: ignore spelling differences that sound the same.' : ''}
+
+Verdict:
+- "right": correct French with that meaning, and the point is right. Different wording from the good answer is fine.
+- "close": the point is right, but there is another real mistake.
+- "wrong": the point is still wrong or avoided, or the meaning is different.
+Ignore punctuation, capitals and the spelling of names. Relaxed spoken French (on, no "ne") is fine.
+Return ONLY JSON:
+{"verdict":"right|close|wrong","feedback_en":"max 25 words of English: what is right and the one main fix","corrected_fr":"their answer with only the necessary corrections"}`, 400));
+    if (prState !== S || prItem() !== it) return;
+    prFinishItem(['right', 'close', 'wrong'].includes(d.verdict) ? d.verdict : 'wrong', d.feedback_en, d.corrected_fr);
+  } catch (e) {
+    if (prState !== S || prItem() !== it) return;
+    S.checking = false; S.selfCheck = true; S.error = 'Couldn’t check that one (' + (e.message || e) + '). Compare it yourself:';
+    if (activeTab === 'parler') renderContent();
+  }
+}
+function prSelf(ok) { const S = prState; if (!S) return; S.selfCheck = false; S.error = ''; prFinishItem(ok ? 'right' : 'wrong'); }
+function prDontKnow() { const S = prState; if (!S || S.checking || S.result) return; const el = document.getElementById('prInput'); S.draft = (el && el.value.trim()) || ''; prFinishItem('wrong', '', ''); }
+function prCountRight() {
+  const S = prState, it = prItem(); if (!S || !S.result || !it) return;
+  const log = prLog(), was = JSON.parse(S.before || 'null');
+  const seen = log[it.key]?.seen || 0;
+  if (was) log[it.key] = was; else delete log[it.key];
+  if (S.result.verdict === 'wrong' && !it.retry) { const k = S.queue.map(x => x.retry && x.key === it.key).lastIndexOf(true); if (k > S.i) S.queue.splice(k, 1); }
+  prRecord(it, true, true);
+  if (log[it.key]) { log[it.key].seen = Math.max(log[it.key].seen, seen + 1); saveState(state); }
+  S.done[S.done.length - 1].verdict = 'right';
+  S.result = { verdict:'right', feedback:'Counted as right.', corrected:'' };
+  renderContent();
+}
+function prDrop() {
+  const S = prState, it = prItem(); if (!S || !it) return;
+  const e = { seen:0, ok:0, step:0, due:0, ...(prLog()[it.key] || {}) };
+  e.off = true; e.seen++; e.at = Date.now(); prLog()[it.key] = e; saveState(state);
+  S.queue = S.queue.filter((x, k) => k <= S.i || x.key !== it.key);
+  S.done = S.done.filter(x => x.it.key !== it.key);
+  prNext();
+}
+function prNext() {
+  const S = prState; if (!S) return;
+  prMicStop();
+  Object.assign(S, { i:S.i + 1, draft:'', spoken:false, result:null, hint:0, error:'', selfCheck:false, checking:false });
+  renderContent(); window.scrollTo(0, 0);
+  setTimeout(() => { const i = document.getElementById('prInput'); if (i && !('ontouchstart' in window)) i.focus(); }, 60);
+}
+function prClose() { prMicStop(); prState = null; renderContent(); window.scrollTo(0, 0); }
+function prKeydown(ev) { if (ev.key === 'Enter' && !ev.shiftKey) { ev.preventDefault(); prCheck(); } }
+function prAddMine(btn) {
+  const it = prItem(); if (!it) return;
+  const n = mxAdd([{ french:it.fr, english:it.en, note:it.why }], 'Parler · À retravailler');
+  if (btn) { btn.textContent = n ? '✓ Added' : '✓ Already there'; btn.disabled = true; }
+}
+function prMicStop() {
+  if (_prRec && _prRec.state !== 'inactive') { _prRec._discard = true; _prRec.stop(); }
+  if (prState) prState.rec = false;
+}
+// Mic → transcription into the answer box (same transcriber as Parler)
+async function prMic() {
+  const S = prState; if (!S || S.transcribing) return;
+  if (S.rec) { if (_prRec && _prRec.state !== 'inactive') _prRec.stop(); return; }
+  const typed = document.getElementById('prInput'); if (typed) S.draft = typed.value;
+  if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined') { S.error = "Recording isn't supported in this browser — type instead."; renderContent(); return; }
+  try { _prStream = await navigator.mediaDevices.getUserMedia({ audio:true }); }
+  catch { S.error = 'Microphone access was blocked — allow it for this site, or type instead.'; renderContent(); return; }
+  const stream = _prStream, it = prItem();
+  if (prState !== S || S.result) { stream.getTracks().forEach(t => t.stop()); return; }
+  const chunks = [], rec = _prRec = new MediaRecorder(stream);
+  rec.ondataavailable = e => { if (e.data && e.data.size) chunks.push(e.data); };
+  rec.onstop = async () => {
+    stream.getTracks().forEach(t => t.stop());
+    if (rec._discard || prState !== S || prItem() !== it) return;
+    S.rec = false; S.transcribing = true; renderContent();
+    try {
+      const { data, rate } = await parlerDecode(new Blob(chunks, { type:rec.mimeType || 'audio/webm' }));
+      const text = await parlerTranscribeChunk(parlerWavB64(data, rate));
+      if (prItem() !== it || S.result) { S.transcribing = false; return; }
+      S.draft = text; S.spoken = true;
+      if (!text) S.error = 'Didn’t catch that — try again.';
+    } catch (e) { S.error = 'Transcription failed — ' + (e.message || e); }
+    S.transcribing = false; if (prState === S && activeTab === 'parler') renderContent();
+  };
+  rec.start(); S.rec = true; S.error = ''; renderContent();
+}
+
+// ── Screens ──
+// Card at the top of Parler: what keeps coming back
+function prPanelHTML() {
+  const P = prPatterns(); if (!P.list.length || parlerState.recording) return '';
+  const log = prLog(), now = Date.now();
+  const due = prUnique(P.list.flatMap(p => p.items)).filter(x => !log[x.key] || log[x.key].due <= now).length;
+  const back = P.list.filter(p => p.talks > 1), show = (back.length ? back : P.list).slice(0, prMore ? 99 : 3), rest = (back.length ? back : P.list).length - 3;
+  return `<div class="day-panel" id="prPanel" style="padding:1.1rem 1.2rem;margin-bottom:1rem">
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:10px">
+      <div><div style="font-size:15px;font-weight:600;color:var(--text)">🎯 À retravailler</div>
+        <div style="font-size:12px;color:var(--text3);margin-top:2px">${back.length ? 'What keeps coming back in your talks' : 'From your last review'} · ${due ? `${due} to practise` : 'all up to date'}</div></div>
+      <button class="btn btn-primary" style="font-size:13px;white-space:nowrap" onclick="prStart()">Practise →</button>
+    </div>
+    <div style="margin-top:8px">${show.map(p => `<button onclick="prStart({fam:'${p.id}'})" title="Practise only this"
+      style="display:flex;width:100%;align-items:center;gap:8px;padding:9px 0;background:none;border:none;border-top:1px solid var(--border);cursor:pointer;text-align:left;font-family:Inter,sans-serif">
+      <span style="flex:1;min-width:0"><span style="font-size:14px;color:var(--text)">${p.label}</span> <span style="font-size:11px;color:var(--text3)">${p.en}</span></span>
+      <span style="font-size:11px;color:${p.talks > 1 ? 'var(--amber)' : 'var(--text3)'};white-space:nowrap">${p.talks} of ${P.total} talk${P.total > 1 ? 's' : ''}${p.learnt ? ` · <span style="color:var(--green)">${p.learnt} learnt</span>` : ''}</span>
+      <span style="color:var(--text3)">›</span></button>`).join('')}</div>
+    ${rest > 0 ? `<button onclick="prMore=!prMore;renderContent()" style="background:none;border:none;padding:8px 0 0;font-size:12px;color:var(--blue);cursor:pointer;font-family:Inter,sans-serif">${prMore ? 'Show fewer' : `Show ${rest} more`}</button>` : ''}
+  </div>`;
+}
+let prMore = false, prAllReviews = false;
+
+function prPracticeHTML() {
+  const S = prState, it = prItem();
+  const head = `<div class="ps-header" style="display:flex;align-items:flex-start;justify-content:space-between;gap:10px">
+      <div style="min-width:0"><div class="ps-title" style="font-size:20px">🎯 ${parlerEsc(S.title)}</div>
+        <div class="ps-sub">${it ? `Say it in French · <span id="prCount">${prCountText()}</span>` : ''}</div></div>
+      <button class="btn" style="font-size:12px" onclick="prClose()" aria-label="Close">✕</button></div>`;
+  const wrap = inner => `<div class="practice-screen">${head}<div class="day-panel" style="padding:16px">${inner}</div></div>`;
+  if (!it) {
+    if (S.making) return wrap(`<div style="text-align:center;color:var(--text3);font-size:13px;padding:1.5rem 0">⟳ Writing new sentences…</div>`);
+    if (!S.done.length) return wrap(`<div style="text-align:center;font-size:13px;color:var(--text2);padding:1rem 0">${S.makeErr ? `<div style="color:var(--coral);margin-bottom:10px">Couldn’t write new sentences — ${parlerEsc(S.makeErr)}</div><button class="btn" onclick="prMakeNew();renderContent()">Try again</button>` : 'Nothing to practise here yet.'}</div>`);
+    return wrap(prSummaryHTML());
+  }
+  const r = S.result, f = prFam(it.fam);
+  const tag = it.retry ? 'Once more' : it.isNew || !it.at ? 'New sentence, same point' : 'From your talk · ' + prDate(it.at);
+  const col = r ? (r.verdict === 'right' ? 'var(--green)' : r.verdict === 'close' ? 'var(--amber)' : 'var(--coral)') : '';
+  const top = `<div style="display:flex;justify-content:space-between;gap:8px;font-size:11px;color:var(--text3)"><span>${tag}</span><span style="color:var(--purple)">${f.label}</span></div>
+    <div style="font-size:19px;line-height:1.4;color:var(--text);margin:10px 0 14px">${parlerEsc(it.en)}</div>`;
+  const model = `<div style="font-size:20px;line-height:1.4;color:var(--green);font-family:'Playfair Display',serif;font-style:italic">${parlerEsc(it.fr)}
+      <button id="prPlay" class="btn" style="font-size:12px;padding:3px 9px;font-style:normal;margin-left:4px" data-speak="${parlerEsc(prAlts(it.fr)[0] || it.fr)}" onclick="speakFrenchHQ(this.dataset.speak,this)">🔊</button></div>
+    ${it.why ? `<div style="font-size:13px;color:var(--text2);line-height:1.5;margin-top:6px">${parlerEsc(it.why)}</div>` : ''}`;
+  if (S.selfCheck) return wrap(`${top}<div style="font-size:12px;color:var(--coral);margin-bottom:10px">${parlerEsc(S.error)}</div>
+    <div style="font-size:14px;color:var(--text2);margin-bottom:8px">You: « ${parlerEsc(S.draft)} »</div>${model}
+    <div class="btn-row" style="margin-top:14px"><button class="btn" onclick="prSelf(false)">Not yet</button><button class="btn btn-primary" onclick="prSelf(true)">I had it</button></div>`);
+  if (r) return wrap(`${top}
+    <div style="padding:10px 12px;border-left:3px solid ${col};background:var(--surface2);border-radius:6px;margin-bottom:14px">
+      <div style="font-size:13px;font-weight:600;color:${col}">${r.verdict === 'right' ? '✓ C’est ça' : r.verdict === 'close' ? '≈ Presque' : S.draft ? '✗ Pas encore' : 'On le revoit'}</div>
+      ${S.draft ? `<div style="font-size:14px;color:var(--text);margin-top:4px">« ${parlerEsc(S.draft)} »</div>` : ''}
+      ${r.feedback ? `<div style="font-size:13px;color:var(--text2);margin-top:4px;line-height:1.45">${parlerEsc(r.feedback)}</div>` : ''}
+      ${r.corrected && prNorm(r.corrected) !== prNorm(S.draft) && prNorm(r.corrected) !== prNorm(it.fr) ? `<div style="font-size:13px;color:var(--amber);margin-top:4px">Corrigé : <em>${parlerEsc(r.corrected)}</em></div>` : ''}
+    </div>
+    ${model}
+    ${it.said ? `<div style="font-size:12px;color:var(--text3);margin-top:8px">In your talk: « ${parlerEsc(it.said)} »</div>` : ''}
+    <button class="btn btn-primary" style="width:100%;margin-top:16px;padding:11px" onclick="prNext()">${S.i + 1 < S.queue.length || S.making ? 'Next →' : 'Finish'}</button>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px">
+      ${r.verdict !== 'right' && S.draft ? `<button class="btn" style="font-size:12px" onclick="prCountRight()">Count it as right</button>` : ''}
+      <button class="btn" style="font-size:12px" onclick="prAddMine(this)">+ Mes expressions</button>
+      <button class="btn" style="font-size:12px;color:var(--text3)" onclick="prDrop()">Don’t ask me this again</button>
+    </div>`);
+  const hint = S.hint ? `<div style="margin-top:12px;font-size:13px;line-height:1.5;color:var(--text2)">
+      ${it.why ? `<div>💡 ${parlerEsc(it.why)}</div>` : ''}
+      ${it.said ? `<div style="color:var(--text3)">In your talk: « ${parlerEsc(it.said)} »</div>` : ''}</div>` : '';
+  return wrap(`${top}
+    <textarea id="prInput" rows="3" lang="fr" autocapitalize="sentences" autocorrect="off" spellcheck="false" placeholder="${S.transcribing ? 'Transcribing…' : S.rec ? 'Listening…' : 'En français…'}" oninput="prState.draft=this.value;if(!this.value.trim())prState.spoken=false" onkeydown="prKeydown(event)" ${S.checking ? 'disabled' : ''}
+      style="width:100%;box-sizing:border-box;resize:vertical;background:var(--surface2);border:1px solid var(--border);border-radius:var(--radius-sm);color:var(--text);font-family:Inter,sans-serif;font-size:16px;padding:10px 12px;outline:none">${parlerEsc(S.draft)}</textarea>
+    <div style="display:flex;gap:8px;margin-top:10px">
+      <button class="btn" style="flex:1;padding:11px;${S.rec ? 'background:var(--coral-dim);color:var(--coral);border-color:var(--coral)' : ''}" onclick="prMic()" ${S.transcribing || S.checking ? 'disabled' : ''}>${S.rec ? '■ Stop' : S.transcribing ? '⟳ Transcribing…' : S.spoken ? '🎤 Say it again' : '🎤 Say it'}</button>
+      <button class="btn btn-primary" style="flex:1;padding:11px" onclick="prCheck()" ${S.checking || S.rec || S.transcribing ? 'disabled' : ''}>${S.checking ? '⟳ Checking…' : 'Check'}</button>
+    </div>
+    <div style="display:flex;gap:8px;margin-top:10px">
+      ${!S.hint && (it.why || it.said) ? `<button class="btn" style="font-size:12px;color:var(--purple)" onclick="prState.hint=1;renderContent()">💡 Hint</button>` : ''}
+      <button class="btn" style="font-size:12px;color:var(--text3)" onclick="prDontKnow()" ${S.checking || S.rec || S.transcribing ? 'disabled' : ''}>Je ne sais pas</button>
+    </div>
+    ${hint}
+    ${S.error ? `<div style="font-size:12px;color:var(--coral);margin-top:10px">${parlerEsc(S.error)}</div>` : ''}`);
+}
+function prSummaryHTML() {
+  const S = prState, first = S.done.filter(d => !d.it.retry), missed = first.filter(d => d.verdict === 'wrong');
+  const right = first.length - missed.length;
+  const row = d => { const again = S.done.find(x => x.it.retry && x.it.key === d.it.key);
+    return `<div style="padding:9px 0;border-top:1px solid var(--border)">
+      <div style="font-size:16px;color:var(--text);font-family:'Playfair Display',serif;font-style:italic">${parlerEsc(d.it.fr)}
+        <span style="cursor:pointer;font-style:normal;font-size:12px" data-speak="${parlerEsc(prAlts(d.it.fr)[0] || d.it.fr)}" onclick="speakFrenchHQ(this.dataset.speak,this)">🔊</span></div>
+      <div style="font-size:12px;color:var(--text3)">${parlerEsc(d.it.en)}${again && again.verdict !== 'wrong' ? ' · <span style="color:var(--green)">right the second time</span>' : ''}</div></div>`; };
+  return `<div style="font-size:17px;font-weight:600;color:var(--text)">${right} of ${first.length} right first time</div>
+    <div style="font-size:13px;color:var(--text2);margin-top:4px;line-height:1.5">${missed.length ? (missed.length > 1 ? 'These come' : 'This one comes') + ' back tomorrow. The rest come back later, further and further apart.' : 'Très bien. They come back later, further and further apart, to check they stick.'}</div>
+    ${missed.length ? `<div style="margin-top:12px">${missed.map(row).join('')}</div>` : ''}
+    <div class="btn-row" style="margin-top:16px"><button class="btn" onclick="prClose()">Back to Parler</button><button class="btn btn-primary" onclick="prStart(prState.scope)">Another set →</button></div>`;
+}
+// Saved reviews: newest first, with what each one flagged
+function prReviewListHTML(past) {
+  const show = prAllReviews ? past : past.slice(0, 4);
+  return `<div id="parlerReview" class="day-panel" style="padding:1.1rem 1.2rem;margin-bottom:1rem">
+    <div style="font-size:15px;font-weight:600;color:var(--text)">✍️ Your reviews</div>
+    <div style="font-size:12px;color:var(--text3);margin:2px 0 8px">Each one is saved when it’s done. Tap to reopen.</div>
+    ${show.map(p => { const i = past.indexOf(p), focus = (p.focus || []).map(f => f.title).filter(Boolean).join(' · ');
+      return `<button onclick="parlerOpenReview(${i})" style="display:block;width:100%;text-align:left;padding:10px 0;background:none;border:none;border-top:1px solid var(--border);cursor:pointer;font-family:Inter,sans-serif">
+        <span style="display:flex;gap:8px;align-items:baseline"><span style="font-size:14px;color:var(--text);flex:1;min-width:0">${prDate(p.at)} · ${parlerEsc((p.title || 'Parler').slice(0, 60))}</span>
+          <span style="font-size:11px;color:var(--text3);white-space:nowrap">${(p.corrections || []).length} ✎${(p.retakes || []).length ? ` · 🔁 ${p.retakes.length}` : ''}</span></span>
+        ${focus ? `<span style="display:block;font-size:12px;color:var(--text3);margin-top:2px;line-height:1.4">${parlerEsc(focus)}</span>` : ''}</button>`; }).join('')}
+    ${past.length > 4 ? `<button onclick="prAllReviews=!prAllReviews;parlerRenderReview()" style="background:none;border:none;padding:8px 0 0;font-size:12px;color:var(--blue);cursor:pointer;font-family:Inter,sans-serif">${prAllReviews ? 'Show fewer' : `Show all ${past.length}`}</button>` : ''}
+  </div>`;
 }
 
 // ══ Parler: before / after ══════════════════════════════════════════
@@ -8697,16 +9117,16 @@ function renderParlerReview() {
   const past = state._parler_reviews || [];
   if (!R) {
     if (!past.length) return '<div id="parlerReview"></div>';
-    return `<div id="parlerReview" class="day-panel" style="padding:.9rem 1.2rem;margin-bottom:1rem">
-      <div style="color:var(--text3);font-size:10px;letter-spacing:.07em;text-transform:uppercase;margin-bottom:7px">Past corrections</div>
-      ${past.map((p, i) => `<button class="btn" style="font-size:11px;padding:3px 10px;margin:0 6px 6px 0" onclick="parlerOpenReview(${i})">${new Date(p.at).toLocaleDateString('fr-FR', { day:'numeric', month:'short' })} · ${parlerEsc((p.title || 'Parler').slice(0, 40))} · ${p.corrections.length} ✎${(p.retakes || []).length ? ` · 🔁 ${p.retakes.length}` : ''}</button>`).join('')}
-    </div>`;
+    return prReviewListHTML(past);
   }
   const retellRec = parlerState.recording && parlerState.retakeFor === R.at;
-  const kindColor = { grammar:'var(--purple)', agreement:'var(--purple)', gender:'var(--purple)', tense:'var(--purple)', preposition:'var(--purple)', 'word order':'var(--purple)', vocab:'var(--blue)', anglicism:'var(--amber)', phrasing:'var(--text3)' };
+  const kindColor = { grammar:'var(--purple)', article:'var(--purple)', pronoun:'var(--purple)', agreement:'var(--purple)', gender:'var(--purple)', tense:'var(--purple)', preposition:'var(--purple)', 'word order':'var(--purple)', vocab:'var(--blue)', anglicism:'var(--amber)', phrasing:'var(--text3)' };
+  const canPractise = !R.busy && !R.passage && !parlerState.recording && (state._parler_reviews || []).some(x => x.at === R.at) && prItemsOf(R).length > 0;
   const focus = (R.focus || []).length || R.overall ? `<div style="background:var(--surface2);border-radius:var(--radius-sm);padding:12px 14px;margin:12px 0">
       ${R.overall ? `<div style="font-size:13px;color:var(--text);line-height:1.5;margin-bottom:${(R.focus || []).length ? '10px' : '0'}">${parlerEsc(R.overall)}</div>` : ''}
-      ${(R.focus || []).map((f, i) => `<div style="font-size:13px;margin-top:6px;line-height:1.5"><strong style="color:var(--green)">${i + 1}. ${parlerEsc(f.title)}</strong> <span style="color:var(--text2)">— ${parlerEsc(f.detail)}</span></div>`).join('')}
+      ${(R.focus || []).map((f, i) => `<div style="font-size:13px;margin-top:6px;line-height:1.5"><strong style="color:var(--green)">${i + 1}. ${parlerEsc(f.title)}</strong> <span style="color:var(--text2)">— ${parlerEsc(f.detail)}</span>
+        ${canPractise ? `<div><button class="btn" style="font-size:12px;padding:4px 11px;margin:6px 0 4px" onclick="prStart({at:${R.at},focus:${i}})">Practise this →</button></div>` : ''}</div>`).join('')}
+      ${canPractise ? `<button class="btn btn-primary" style="font-size:13px;margin-top:10px" onclick="prStart({at:${R.at}})">🎯 Practise this review</button>` : ''}
     </div>` : '';
   const list = (R.corrections || []).map((c, i) => `<div style="padding:10px 0;border-top:1px solid var(--border)">
       <div style="display:flex;justify-content:space-between;gap:8px;align-items:baseline">
@@ -8815,6 +9235,7 @@ function renderParlerPrompt() {
 }
 
 function renderParlerHTML() {
+  if (prState) return prPracticeHTML();
   const L = PARLER_LEVELS.find(l => l.id === parlerState.level) || PARLER_LEVELS[0];
   const st = parlerStats();
   const mined = getMinedWords();
@@ -8918,6 +9339,7 @@ function renderParlerHTML() {
         <div class="ps-sub">Speak → listen back → note where you got stuck → SRS those words</div></div>
       <div style="font-size:12px;color:var(--text3)">Today <strong style="color:var(--green)">${st.today} min</strong> · 7 days <strong style="color:var(--text2)">${st.week} min</strong></div>
     </div>
+    ${prPanelHTML()}
     ${levelTabs}
     ${renderParlerPrompt()}
     ${recorder}
