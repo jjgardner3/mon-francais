@@ -332,10 +332,10 @@ body { font-family: 'Inter', sans-serif; background: var(--bg); color: var(--tex
 .verb-table input.fill.correct { border-color: var(--green); color: var(--green); }
 .verb-table input.fill.wrong { border-color: var(--coral); color: var(--coral); }
 
-/* Tabs within practice */
-.pt-tabs { display: flex; gap: 4px; margin-bottom: 1.25rem; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 4px; }
+/* Switch between the two parts of a combined tab */
+.pt-tabs { display: flex; gap: 4px; max-width: 680px; margin: 0 auto 1.25rem; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 4px; }
 .pt-tab {
-  flex: 1; padding: 7px 10px; border-radius: 6px; font-size: 12px; font-weight: 500;
+  flex: 1; padding: 8px 10px; border-radius: 6px; font-size: 13px; font-weight: 500;
   cursor: pointer; border: none; background: none; color: var(--text2);
   font-family: 'Inter', sans-serif; transition: all 0.15s; text-align: center;
 }
@@ -477,8 +477,8 @@ body { font-family: 'Inter', sans-serif; background: var(--bg); color: var(--tex
   .vocab-english { font-size: 12px; }
 
   /* Pt-tabs */
-  .pt-tabs { gap: 2px; padding: 3px; }
-  .pt-tab { padding: 7px 6px; font-size: 11px; }
+  .pt-tabs { gap: 2px; padding: 3px; margin-bottom: 1rem; }
+  .pt-tab { padding: 10px 6px; font-size: 14px; }
 }
 
 /* Safe area insets for iPhone notch/home bar */
@@ -758,16 +758,15 @@ const MONTHS_SHORT = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct
 // ═══════════════════════════════════════
 // NAVIGATION STRUCTURE
 // ═══════════════════════════════════════
+// A tab with parts holds two screens, with a switch between them at the top (partSwitchHTML).
+// activeTab is always the id of the screen on show, so switchTab('ecouter') still goes straight there.
 const TABS = [
   { id:'schedule', label:'Schedule',        dot:'#4f8ef7' },
   { id:'traduire', label:'Traduire',        dot:'#4ecdc4', noBottom:true },
-  { id:'vocab',    label:'Expressions',     dot:'#4f8ef7' },
-  { id:'ecouter',  label:'Écouter',         dot:'#4ecdc4', noBottom:true },
-  { id:'parler',   label:'Parler',          dot:'#ff6b9d' },
-  { id:'speaking', label:'Speaking',        dot:'#3ecf8e' },
+  { id:'vocab',    label:'Expressions',     dot:'#4f8ef7', parts:[{ id:'vocab', label:'Expressions' }, { id:'ecouter', label:'Écouter' }] },
+  { id:'parler',   label:'Parler',          dot:'#ff6b9d', parts:[{ id:'parler', label:'Parler' }, { id:'speaking', label:'Speaking' }] },
   { id:'grammar',  label:'Grammar',         dot:'#a78bfa' },
   { id:'verbs',    label:'Verb Conjugation',dot:'#f97066' },
-  { id:'reading',  label:'Reading',         dot:'#2dd4bf' },
   { id:'review',   label:'Weekly Review',   dot:'#f5a623' },
 ];
 
@@ -826,12 +825,23 @@ function getTasksForDate(d) {
 // ═══════════════════════════════════════
 // RENDER NAV
 // ═══════════════════════════════════════
-const TAB_ICONS = { traduire:'\u{1F50D}', schedule:'\u{1F4C5}', vocab:'\u{1F4DA}', grammar:'\u270F\uFE0F', speaking:'\u{1F399}\uFE0F', parler:'\u{1F5E3}\uFE0F', verbs:'\u{1F504}', progress:'\u{1F4CA}' };
+const TAB_ICONS = { traduire:'\u{1F50D}', schedule:'\u{1F4C5}', vocab:'\u{1F4DA}', ecouter:'\u{1F3A7}', grammar:'\u270F\uFE0F', speaking:'\u{1F399}\uFE0F', parler:'\u{1F5E3}\uFE0F', verbs:'\u{1F504}', progress:'\u{1F4CA}' };
+
+const tabHolds = (t, id) => t.id === id || !!t.parts?.some(p => p.id === id);
+const tabPart = {};   // tab id → the part last open in it, so the tab reopens where you left it
+function openTab(id) { switchTab(tabPart[id] || id); }
+function partSwitchHTML() {
+  const t = TABS.find(t => t.parts && tabHolds(t, activeTab));
+  return t ? `<div class="pt-tabs">${t.parts.map(p => `
+    <button class="pt-tab ${activeTab===p.id?'active':''}" aria-pressed="${activeTab===p.id}" onclick="switchTab('${p.id}')">${TAB_ICONS[p.id]} ${p.label}</button>`).join('')}</div>` : '';
+}
 
 function renderNav() {
+  const open = TABS.find(t => tabHolds(t, activeTab));
+  if (open?.parts) tabPart[open.id] = activeTab;
   const c = document.getElementById('navTabs');
   c.innerHTML = TABS.map(t => `
-    <button class="nav-tab ${activeTab===t.id?'active':''}" onclick="switchTab('${t.id}')">
+    <button class="nav-tab ${t===open?'active':''}" onclick="openTab('${t.id}')">
       <span class="nav-dot" style="background:${t.dot}"></span>${t.label}
     </button>`).join('');
 
@@ -839,7 +849,7 @@ function renderNav() {
   const bn = document.getElementById('bottomNavInner');
   if (bn) {
     bn.innerHTML = TABS.filter(t => !t.noBottom).map(t => `
-      <button class="bnav-tab ${activeTab===t.id?'active':''}" onclick="switchTab('${t.id}')">
+      <button class="bnav-tab ${t===open?'active':''}" onclick="openTab('${t.id}')">
         <span class="bnav-icon">${TAB_ICONS[t.id]||'\u2022'}</span>
         <span>${t.label}</span>
       </button>`).join('');
@@ -865,13 +875,12 @@ function renderContent() {
   const c = document.getElementById('content');
   if (activeTab === 'schedule') c.innerHTML = renderScheduleHTML();
   else if (activeTab === 'traduire') c.innerHTML = renderTraduireHTML();
-  else if (activeTab === 'vocab') c.innerHTML = renderVocabHTML();
-  else if (activeTab === 'ecouter') c.innerHTML = renderEcouterHTML();
-  else if (activeTab === 'parler') c.innerHTML = renderParlerHTML();
-  else if (activeTab === 'speaking') c.innerHTML = renderSpeakingHTML();
+  else if (activeTab === 'vocab') c.innerHTML = partSwitchHTML() + renderVocabHTML();
+  else if (activeTab === 'ecouter') c.innerHTML = partSwitchHTML() + renderEcouterHTML();
+  else if (activeTab === 'parler') c.innerHTML = partSwitchHTML() + renderParlerHTML();
+  else if (activeTab === 'speaking') c.innerHTML = partSwitchHTML() + renderSpeakingHTML();
   else if (activeTab === 'grammar') c.innerHTML = renderGrammarHTML();
   else if (activeTab === 'verbs') c.innerHTML = renderVerbsHTML();
-  else if (activeTab === 'reading') c.innerHTML = renderReadingHTML();
   else if (activeTab === 'review') c.innerHTML = renderReviewHTML();
   bindEvents();
 }
@@ -2388,7 +2397,6 @@ function renderVocabHTML() {
         <div style="display:flex;gap:6px;flex-wrap:wrap">
           ${activeTheme ? `<button class="btn" style="font-size:11px;padding:4px 10px;color:var(--text3)" onclick="vocabState.theme=null;vocabState.cardIndex=0;vocabState.revealed=false;vocabState.filter='due';renderContent()">✕ All words</button>` : ''}
           <button class="btn" style="font-size:11px;padding:4px 10px;color:var(--blue);border-color:var(--blue)" onclick="switchTab('traduire')">🔍 How do I say…?</button>
-          <button class="btn" style="font-size:11px;padding:4px 10px;color:var(--teal);border-color:var(--teal)" onclick="switchTab('ecouter')">🎧 Écouter</button>
           <button class="btn" style="font-size:11px;padding:4px 10px;color:var(--green);border-color:var(--green)" onclick="vocabState.packsView=true;packState.open=null;renderContent()">📦 Packs</button>
           <button class="btn" style="font-size:11px;padding:4px 10px;color:var(--purple);border-color:var(--purple)" onclick="vocabState.themeView=true;renderContent()">🏷 Themes</button>
           <button class="btn" style="font-size:11px;padding:4px 10px;color:#ff8fab;border-color:#ff8fab" onclick="vocabState.genderDrill=true;vocabState.gdrillIdx=Math.floor(Math.random()*getGenderDrillDeck().length);vocabState.gdrillScore=0;vocabState.gdrillTotal=0;vocabState.gdrillStreak=0;vocabState.gdrillResult=null;renderContent()">🎯 Genre</button>
@@ -2433,7 +2441,6 @@ function renderVocabHTML() {
       <div style="display:flex;gap:6px;flex-wrap:wrap">
         ${activeTheme ? `<button class="btn" style="font-size:11px;padding:4px 10px;color:var(--text3)" onclick="vocabState.theme=null;vocabState.cardIndex=0;vocabState.revealed=false;vocabState.filter='due';renderContent()">✕ All words</button>` : ''}
         <button class="btn" style="font-size:11px;padding:4px 10px;color:var(--blue);border-color:var(--blue)" onclick="switchTab('traduire')">🔍 How do I say…?</button>
-          <button class="btn" style="font-size:11px;padding:4px 10px;color:var(--teal);border-color:var(--teal)" onclick="switchTab('ecouter')">🎧 Écouter</button>
           <button class="btn" style="font-size:11px;padding:4px 10px;color:var(--green);border-color:var(--green)" onclick="vocabState.packsView=true;packState.open=null;renderContent()">📦 Packs</button>
           <button class="btn" style="font-size:11px;padding:4px 10px;color:var(--purple);border-color:var(--purple)" onclick="vocabState.themeView=true;renderContent()">🏷 Themes</button>
       </div>
@@ -7959,17 +7966,6 @@ function renderSituationCard() {
   </div>`;
 }
 
-// ── READING TAB ─────────────────────────────────────────────────
-let readingState = { article: null, loading: false, answers: {}, checked: false };
-
-const READING_TOPICS = [
-  "daily life in Paris","a trip to the market","a conversation at a café",
-  "planning a holiday","a day at work","cooking a French recipe",
-  "a news story about weather","a letter to a friend","a description of a neighbourhood",
-  "a story about a family reunion","talking about hobbies","a short travel diary",
-];
-
-
 // ═══════════════════════════════════════
 // PARLER — speak, record, mine your gaps
 // Speak first, notice where you get stuck, then SRS exactly those words.
@@ -9736,134 +9732,6 @@ function renderParlerHTML() {
     ${renderParlerReview()}
     ${gaps}
     ${mine}
-  </div>`;
-}
-
-async function generateReading() {
-
-  readingState.loading = true;
-  readingState.article = null;
-  readingState.answers = {};
-  readingState.checked = false;
-  renderContent();
-
-  const topic = READING_TOPICS[Math.floor(Math.random()*READING_TOPICS.length)];
-  const prompt = `You are a French language teacher. Write a short French reading passage and comprehension exercise for an intermediate learner.
-
-Topic: "${topic}"
-
-Requirements:
-- Passage: 6-8 sentences of natural everyday French. Use a mix of tenses (présent, passé composé, imparfait). Vocabulary should be practical, not literary.
-- 4 comprehension questions in English with 4 multiple-choice options each
-- Correct answers should require understanding the text, not just spotting words
-
-Respond ONLY with JSON, no markdown:
-{
-  "title": "short French title",
-  "passage": "the French text...",
-  "questions": [
-    {"q":"English question?","options":["A","B","C","D"],"answer":0,"exp":"brief explanation"},
-    {"q":"...","options":[...],"answer":1,"exp":"..."},
-    {"q":"...","options":[...],"answer":2,"exp":"..."},
-    {"q":"...","options":[...],"answer":3,"exp":"..."}
-  ]
-}`;
-
-  try {
-    const res = await fetch(ANTHROPIC_API_URL, {
-      method:'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body:JSON.stringify({model:'claude-sonnet-4-6',max_tokens:1200,messages:[{role:'user',content:prompt}]})
-    });
-    const data = await res.json();
-    const text = (data.content?.[0]?.text||'').replace(/```json|```/g,'').trim();
-    readingState.article = JSON.parse(text);
-    readingState.loading = false;
-  } catch(e) {
-    readingState.loading = false;
-  }
-  renderContent();
-}
-
-function renderReadingHTML() {
-  if (readingState.loading) {
-    return `<div class="practice-screen">
-      <div class="ps-header"><div class="ps-title">Lecture</div></div>
-      <div class="day-panel" style="padding:2rem">
-        <div class="loading-card"><div class="spinner"></div><div>Generating reading exercise…</div></div>
-      </div>
-    </div>`;
-  }
-
-  if (!readingState.article) {
-    return `<div class="practice-screen">
-      <div class="ps-header">
-        <div class="ps-title">Lecture</div>
-        <div class="ps-sub">Daily French reading with comprehension questions</div>
-      </div>
-      <div class="day-panel" style="padding:2rem;text-align:center">
-        <div style="font-size:36px;margin-bottom:1rem">📖</div>
-        <div style="font-size:14px;color:var(--text2);margin-bottom:6px">Read a short French passage then answer comprehension questions</div>
-        <div style="font-size:12px;color:var(--text3);margin-bottom:1.5rem">Builds reading speed and comprehension — different topic every time</div>
-        <button class="btn btn-primary" onclick="generateReading()">Generate reading</button>
-      </div>
-    </div>`;
-  }
-
-  const a = readingState.article;
-  const score = readingState.checked
-    ? a.questions.filter((_,i) => readingState.answers[i] === a.questions[i].answer).length
-    : null;
-
-  const qHTML = a.questions.map((q,qi) => {
-    const userAns = readingState.answers[qi];
-    const optHTML = q.options.map((opt,oi) => {
-      let bg = 'var(--surface2)', border = 'var(--border)', col = 'var(--text)';
-      if (readingState.checked) {
-        if (oi === q.answer) { bg='var(--green-dim)'; border='var(--green)'; col='var(--green)'; }
-        else if (oi === userAns && oi !== q.answer) { bg='var(--coral-dim)'; border='var(--coral)'; col='var(--coral)'; }
-      } else if (oi === userAns) { bg='var(--blue-dim)'; border='var(--blue)'; col='var(--blue)'; }
-      return `<button onclick="${readingState.checked?'':'readingState.answers['+qi+']='+oi+';renderContent()'}"
-        style="text-align:left;padding:9px 12px;border-radius:var(--radius-sm);border:1px solid ${border};
-        background:${bg};color:${col};font-size:13px;cursor:${readingState.checked?'default':'pointer'};
-        font-family:Inter,sans-serif;transition:all .15s;width:100%">${opt}</button>`;
-    }).join('');
-    return `<div style="margin-bottom:1.25rem">
-      <div style="font-size:13px;font-weight:500;color:var(--text);margin-bottom:8px">${qi+1}. ${q.q}</div>
-      <div style="display:flex;flex-direction:column;gap:5px">${optHTML}</div>
-      ${readingState.checked && q.exp ? `<div style="font-size:12px;color:var(--text3);font-style:italic;margin-top:6px;padding:6px 10px;background:var(--surface2);border-radius:var(--radius-sm)">💡 ${q.exp}</div>` : ''}
-    </div>`;
-  }).join('');
-
-  return `<div class="practice-screen">
-    <div class="ps-header" style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px">
-      <div><div class="ps-title">Lecture</div><div class="ps-sub">Read · Understand · Answer</div></div>
-      <button class="btn" style="font-size:12px" onclick="readingState.article=null;readingState.answers={};readingState.checked=false;renderContent()">New passage</button>
-    </div>
-    <div class="day-panel" style="margin-bottom:1.25rem">
-      <div class="dp-header"><div class="dp-title">${a.title}</div></div>
-      <div style="padding:1rem 1.25rem;font-size:14px;line-height:1.9;color:var(--text2)">${a.passage}</div>
-      <div style="padding:0 1.25rem 1rem">
-        <button data-speak="${a.passage}" onclick="speakFrench(this.dataset.speak)"
-          style="display:inline-flex;align-items:center;gap:6px;padding:6px 14px;border-radius:20px;
-          background:var(--purple-dim);border:1px solid var(--purple);color:var(--purple);
-          font-size:12px;font-weight:600;font-family:Inter,sans-serif;cursor:pointer">🔊 Listen to passage</button>
-      </div>
-    </div>
-    <div class="day-panel" style="padding:1.25rem">
-      <div style="font-size:13px;font-weight:500;color:var(--text);margin-bottom:1rem">Comprehension questions</div>
-      ${qHTML}
-      ${!readingState.checked ? `
-        <button class="btn btn-primary" style="margin-top:0.5rem"
-          onclick="readingState.checked=true;renderContent()"
-          ${Object.keys(readingState.answers).length < a.questions.length ? 'disabled' : ''}>
-          Check answers
-        </button>` : `
-        <div style="margin-top:1rem;padding:12px 14px;background:var(--surface2);border-radius:var(--radius-sm);display:flex;align-items:center;justify-content:space-between">
-          <div style="font-size:15px;font-weight:500;color:${score===4?'var(--green)':score>=2?'var(--amber)':'var(--coral)'}">${score}/4 correct</div>
-          <button class="btn btn-primary" style="font-size:12px" onclick="generateReading()">New passage →</button>
-        </div>`}
-    </div>
   </div>`;
 }
 
