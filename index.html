@@ -2333,6 +2333,7 @@ function renderThemeBrowse() {
       <button class="btn btn-good" onclick="tbMark(true)">Je sais ✓</button>`
       : `<button class="btn" onclick="tbMove(1)">Suiv. →</button>`}
     </div>
+    ${cardVoiceNoteHTML(w.french)}
     <div style="text-align:center;margin-top:8px">${vRemoveBtn(w.id)}</div>
     ${rev ? vxHTML(w) + vwAskHTML(w) : ''}
   </div>`;
@@ -2486,6 +2487,7 @@ function renderVocabHTML() {
     ${vwAskHTML(card)}` : flip ? '' : `<div class="btn-row" style="justify-content:center;margin-top:0">
       <button id="cardHear" class="btn" data-speak="${tbEsc(card.french)}" onclick="event.stopPropagation();speakCard(this.dataset.speak)">🔊 Hear it</button>
     </div>`}
+    ${cardVoiceNoteHTML(card.french)}
     <div style="text-align:center;margin-top:8px">${vRemoveBtn(card.id)}</div>
     <div style="margin-top:1.5rem">${personal ? mxListHTML() : renderVocabList(stats)}</div>
   </div>`;
@@ -3206,13 +3208,13 @@ async function speakFrenchHQ(text, btn, stillWanted, onFallback) {
   audioPlaybackMode();
   hqUnlockAudio();
   window.speechSynthesis.cancel();
-  try { _hqAudio.pause(); } catch {}
+  try { _hqAudio.pause(); if (!ec.busy) ecAudio.pause(); } catch {}   // Écouter loops, so don't talk over it
   if (btn && btn._hqLabel === undefined) btn._hqLabel = btn.textContent;
   try {
     let url = _hqCache.get(text);
     if (!url) {
       if (btn) btn.textContent = '⟳';
-      const res = await fetch('/.netlify/functions/tts', { method:'POST', headers:{ 'Content-Type':'application/json' }, body: JSON.stringify({ text }) });
+      const res = await fetch('/.netlify/functions/tts', { method:'POST', headers:{ 'Content-Type':'application/json' }, body: JSON.stringify({ text }), signal: AbortSignal.timeout?.(12000) });
       const d = await res.json();
       if (!res.ok || d.error) throw new Error(d.error?.message || 'HTTP ' + res.status);
       url = 'data:' + (d.mime || 'audio/mpeg') + ';base64,' + d.audio;
@@ -3221,7 +3223,7 @@ async function speakFrenchHQ(text, btn, stillWanted, onFallback) {
     if (seq !== _hqSeq || (stillWanted && !stillWanted())) return;
     _hqAudio.src = url;
     _hqAudio.currentTime = 0;
-    await _hqAudio.play();
+    await Promise.race([_hqAudio.play(), new Promise((_, no) => setTimeout(() => no(new Error('the player didn’t start')), 4000))]);
   } catch (e) {
     if (seq !== _hqSeq || (stillWanted && !stillWanted())) return;
     console.log('HQ voice unavailable, using browser voice:', e.message || e);
@@ -3235,9 +3237,19 @@ async function speakFrenchHQ(text, btn, stillWanted, onFallback) {
 // browser voice when the silent switch is on. Dropped if the card changes while it loads.
 function speakCard(text) {
   const btn = document.getElementById('cardHear');
-  document.getElementById('cardHearNote')?.remove();
-  return speakFrenchHQ(text, btn, () => !btn || btn.isConnected, why => btn?.parentElement?.insertAdjacentHTML('afterend',
-    `<div id="cardHearNote" style="font-size:11px;color:var(--amber);text-align:center;margin-top:8px">Using the phone’s own voice, which silent mode mutes (${tbEsc(why)})</div>`));
+  // Compare the word, not the button: a sync can redraw the same card while the voice loads.
+  const showing = () => document.getElementById('cardHear')?.dataset.speak === text;
+  cardVoiceNote = null; cardVoiceNoteRefresh();
+  return speakFrenchHQ(text, btn, showing, why => { cardVoiceNote = { text, why }; cardVoiceNoteRefresh(); });
+}
+let cardVoiceNote = null;   // set when the phone's own voice was used for this word
+function cardVoiceNoteHTML(text) {
+  const why = cardVoiceNote && cardVoiceNote.text === text ? cardVoiceNote.why : '';
+  return `<div id="cardHearNote" style="font-size:11px;color:var(--amber);text-align:center;${why ? 'margin-top:8px' : ''}">${why ? `Using the phone’s own voice, which silent mode mutes (${tbEsc(why)})` : ''}</div>`;
+}
+function cardVoiceNoteRefresh() {
+  const el = document.getElementById('cardHearNote'), b = document.getElementById('cardHear');
+  if (el && b) el.outerHTML = cardVoiceNoteHTML(b.dataset.speak);
 }
 window.speechSynthesis.onvoiceschanged = () => window.speechSynthesis.getVoices();
 window.speechSynthesis.getVoices();
