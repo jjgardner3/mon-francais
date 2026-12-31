@@ -5582,7 +5582,7 @@ function renderVMList(){
     <input type="text" placeholder="Search verbs…" value="${vmState.search}" oninput="vmState.search=this.value;renderContent()" style="width:100%;background:var(--surface2);border:1px solid var(--border);border-radius:var(--radius-sm);color:var(--text);font-family:Inter,sans-serif;font-size:13px;padding:9px 12px;outline:none;margin-bottom:10px">
     <div style="display:flex;flex-wrap:wrap;gap:5px;margin-bottom:6px">${groupPills}</div>
     <div style="display:flex;flex-wrap:wrap;gap:5px;margin-bottom:1rem">${typePills}</div>
-    ${cards||'<div style="color:var(--text3);text-align:center;padding:2rem">No verbs match your filter.</div>'}
+    ${cards||`<div style="color:var(--text3);text-align:center;padding:2rem">No verbs match your filter.${vmState.search.trim()?`<br><button class="btn" style="margin-top:12px" data-q="${rtEsc(vmState.search.trim())}" onclick="cjOpen();document.getElementById('cjInput').value=this.dataset.q;cjType(this.dataset.q)">Look up “${rtEsc(vmState.search.trim())}” in all verbs</button>`:''}</div>`}
   </div>`;
 }
 
@@ -5639,7 +5639,7 @@ function renderVMQuiz(){
     // Results screen
     const total=vmState.quizCorrect+vmState.quizWrong;
     const pct=total?Math.round(vmState.quizCorrect/total*100):0;
-    const missedHTML=vmState.missedCards.length?`<div style="margin-top:1rem"><div style="font-size:12px;font-weight:500;color:var(--text2);margin-bottom:8px">Missed (${vmState.missedCards.length}):</div>${vmState.missedCards.map(m=>{const vb=vmVerbs.find(x=>x.id===m.verbId);const tl=VM_TENSES.find(t=>t.id===m.tenseId)?.label||m.tenseId;return`<div style="font-size:12px;color:var(--text3);padding:4px 0;border-bottom:1px solid var(--border)">${vb.infinitive} · ${tl} · ${VM_PRONOUNS[m.pronounIdx]} → ${m.yours?`<span style="color:var(--coral);text-decoration:line-through">${String(m.yours).replace(/</g,'&lt;')}</span> `:''}<strong style="color:var(--green)">${m.correct}</strong></div>`;}).join('')}</div>`:'';
+    const missedHTML=vmState.missedCards.length?`<div style="margin-top:1rem"><div style="font-size:12px;font-weight:500;color:var(--text2);margin-bottom:8px">Missed (${vmState.missedCards.length}):</div>${vmState.missedCards.map(m=>{const vb=vmVerbs.find(x=>x.id===m.verbId);const tl=VM_TENSES.find(t=>t.id===m.tenseId)?.label||m.tenseId;return`<div ${cjMissAttrs({inf:vb.infinitive,tense:m.tenseId,p:m.pronounIdx,yours:m.yours})} style="font-size:12px;color:var(--text3);padding:7px 0;border-bottom:1px solid var(--border)">${vb.infinitive} · ${tl} · ${VM_PRONOUNS[m.pronounIdx]} → ${m.yours?`<span style="color:var(--coral);text-decoration:line-through">${String(m.yours).replace(/</g,'&lt;')}</span> `:''}<strong style="color:var(--green)">${m.correct}</strong> ›</div>`;}).join('')}</div>`:'';
     return`<div class="practice-screen" style="text-align:center">
       <div class="ps-header"><div class="ps-title">Quiz complete!</div></div>
       <div style="font-size:52px;font-weight:600;color:${pct>=70?'var(--green)':'var(--amber)'};margin:1rem 0">${pct}%</div>
@@ -5949,17 +5949,18 @@ function rtPPBody(){
     fb=`<div style="margin-top:1rem;padding:10px 14px;background:var(--surface2);border-radius:var(--radius-sm);border-left:3px solid ${col}">
       <div style="font-size:13px;font-weight:500;margin-bottom:6px;color:${col}">${nWrong===0?'✓ All four right':nWrong+' to fix'} · auxiliary: ${rtEsc(v.aux)}</div>
       <div style="font-size:11px;color:var(--text3);margin-bottom:4px">What these unlock:</div>${derived}
-      <div class="btn-row" style="margin-top:10px">${nWrong===0?`<button class="btn" style="font-size:12px" onclick="rtPPRate(4)">Good</button><button class="btn btn-primary" id="rtPPNext" style="font-size:12px" onclick="rtPPRate(5)">Easy →</button>`:`<button class="btn btn-primary" id="rtPPNext" style="font-size:12px" onclick="rtPPRate(${nWrong===1?3:1})">Next →</button>`}</div></div>`;
+      <div class="btn-row" style="margin-top:10px">${nWrong===0?`<button class="btn" style="font-size:12px" onclick="rtPPRate(4)">Good</button><button class="btn btn-primary" id="rtPPNext" style="font-size:12px" onclick="rtPPRate(5)">Easy →</button>`:`<button class="btn btn-primary" id="rtPPNext" style="font-size:12px" onclick="rtPPRate(${nWrong===1?3:1})">Next →</button>${cjMissBtn(v.infinitive,rtPPMiss(r).tense,rtPPMiss(r).p)}`}</div></div>`;
   }
   return `${rtProgress()}<div class="question-card">
     <div style="display:flex;align-items:baseline;gap:10px;margin-bottom:14px;flex-wrap:wrap">
-      <span onclick="rtConjOpen('${v.id}')" title="Show all conjugations" style="font-size:24px;font-family:'Playfair Display',serif;font-style:italic;color:var(--text);cursor:pointer;border-bottom:1px dotted var(--text3)">${rtEsc(v.infinitive)}</span><button class="btn" style="font-size:11px;padding:3px 9px" onclick="rtConjOpen('${v.id}')">📖 Conjugations</button>
+      <span data-inf="${rtEsc(v.infinitive)}" onclick="cjOpen(this.dataset.inf)" title="Show all conjugations" style="font-size:24px;font-family:'Playfair Display',serif;font-style:italic;color:var(--text);cursor:pointer;border-bottom:1px dotted var(--text3)">${rtEsc(v.infinitive)}</span><button class="btn" style="font-size:11px;padding:3px 9px" data-inf="${rtEsc(v.infinitive)}" onclick="cjOpen(this.dataset.inf)">📖 Conjugations</button>
       <span style="font-size:13px;color:var(--text2)">${rtEsc(v.translation)}</span>
       ${item.isNew?'<span style="font-size:10px;padding:2px 7px;border-radius:10px;background:var(--amber-dim);color:var(--amber);margin-left:auto">NEW</span>':''}</div>
     <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px">${fields}</div>
     ${r?'':`<div class="btn-row" style="margin-top:14px"><button class="btn btn-primary" onclick="rtPPCheck()">Check</button>${item.isNew?`<button class="btn" onclick="rtPPShow()">Show me (new verb)</button>`:''}</div>`}
     ${fb}</div>`;
 }
+function rtPPMiss(r){const k=RT_PP_FIELDS.map(f=>f.k).find(k=>!r[k].ok);return k==='pp'?{tense:'passe'}:{tense:'present',p:{je:0,nous:3,ils:5}[k]};}
 function rtPPKey(k){
   if(rtState.ppResult)return;
   const order=RT_PP_FIELDS.map(f=>f.k);const i=order.indexOf(k);
@@ -5977,7 +5978,7 @@ function rtPPRate(q){
   if(item.isNew){rtNewToday().count++;}
   if(!item.retry)rtPPGrade(item.id,q);
   if(q>=3)rtState.correct++;
-  else{rtState.wrong++;rtState.missed.push({label:v.infinitive,correct:Object.values(rtPPAnswers(v)).join(' · ')});if(!item.retry)rtState.queue.push({id:item.id,isNew:false,retry:true});}
+  else{rtState.wrong++;rtState.missed.push({label:v.infinitive,correct:Object.values(rtPPAnswers(v)).join(' · '),inf:v.infinitive,...rtPPMiss(rtState.ppResult)});if(!item.retry)rtState.queue.push({id:item.id,isNew:false,retry:true});}
   rtBump('pp',q>=3);rtSave();
   rtState.ppResult=null;rtState.idx++;renderContent();rtFocus();
 }
@@ -5997,6 +5998,7 @@ function rtAsmStart(timed){
   if(timed){
     rtState.timerEnd=Date.now()+60000;
     rtTimer=setInterval(()=>{
+      if(cjState.pausedAt)return; // the clock waits while you look at a verb's table
       if(activeTab!=='verbs'||vmState.view!=='radicaux'||rtState.mode!=='assemble'){clearInterval(rtTimer);rtTimer=null;return;}
       const left=Math.max(0,Math.ceil((rtState.timerEnd-Date.now())/1000));
       const el=document.getElementById('rtTimer');if(el)el.textContent=left+'s';
@@ -6022,6 +6024,7 @@ function rtAsmBody(){
       ${rtState.lastOk?'<div style="font-size:13px;color:var(--green);margin-bottom:4px">✓ Correct</div>':`<div style="font-size:13px;color:var(--coral);text-decoration:line-through;margin-bottom:4px">${rtEsc(rtState.lastAns)}</div>`}
       <div style="font-size:22px;font-family:'Playfair Display',serif;font-style:italic;margin-bottom:6px">${rtEsc(rtPrefix(c.p,form,c.tense))}${rtColor(form,c.tense,c.p)}</div>
       <div style="font-size:12px;color:var(--text2)">${rtExplain(v,c.tense,c.p)}</div>
+      ${rtState.lastOk?'':cjMissBtn(v.infinitive,c.tense,c.p,rtState.lastAns)}
       <div style="font-size:11px;color:var(--text3);margin-top:8px">Press Enter for the next one</div></div>`;
   }
   const meta=rtState.timed?`<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px"><span id="rtTimer" style="font-size:22px;font-weight:600;color:var(--amber)">${Math.max(0,Math.ceil((rtState.timerEnd-Date.now())/1000))}s</span><span style="font-size:13px"><span style="color:var(--green)">✓${rtState.correct}</span> <span style="color:var(--coral)">✗${rtState.wrong}</span></span></div>`:rtProgress();
@@ -6039,7 +6042,7 @@ function rtAsmSubmit(){
   const c=rtState.queue[rtState.idx],v=rtVerb(c.verbId),form=v.tenses[c.tense][c.p];
   const ok=rtNorm(raw)===rtNorm(form);
   rtBump('asm_'+c.tense,ok);
-  rtMark(ok,raw,{label:`${v.infinitive} · ${RT_TENSES.find(t=>t.id===c.tense).label} · ${RT_PRON[c.p]}`,correct:form});
+  rtMark(ok,raw,{label:`${v.infinitive} · ${RT_TENSES.find(t=>t.id===c.tense).label} · ${RT_PRON[c.p]}`,correct:form,inf:v.infinitive,tense:c.tense,p:c.p});
   rtSave();
   if(rtState.timed&&ok){rtState.answered=false;rtState.idx++;rtState.queue.push(rtAsmPick());}
   renderContent();rtFocus();
@@ -6051,6 +6054,7 @@ const IRR_END={futur:['ai','as','a','ons','ez','ont'],cond:['ais','ais','ait','i
 const IRR_TLABEL={futur:'Futur simple',cond:'Conditionnel',present:'Présent',imp:'Imparfait',subj:'Subjonctif',pp:'Passé composé'};
 const IRR_FRAME={futur:'Demain,',cond:'Avec plus de temps,',present:"Aujourd'hui,",imp:'Autrefois,',subj:'Il faut'};
 const IRR_PR=['je','tu','il','nous','vous','ils'];
+const IRR_CJ={cond:'conditional',imp:'imparfait',subj:'subjunctive',pp:'passe'}; // tense names in the look-up table
 
 // [infinitive, English, futur stem, group, options]
 const IRR_FUT=[
@@ -6299,32 +6303,6 @@ function irrConjOpen(i,key){
   document.body.appendChild(o);
   document.addEventListener('keydown',irrConjEsc);
 }
-// ── full conjugation pop-up for a verb in the main verb list (Temps primitifs)
-function rtConjOpen(id){
-  const v=rtVerb(id);if(!v)return;
-  const T=[['present','Présent'],['imparfait','Imparfait'],['futur','Futur simple'],['conditional','Conditionnel'],['passe','Passé composé'],['subjunctive','Subjonctif']];
-  const blocks=T.filter(([k])=>Array.isArray(v.tenses[k])&&v.tenses[k].length===6).map(([k,label])=>{
-    const lines=v.tenses[k].map((f,p)=>{
-      const pr=rtPrefix(p,f,k==='passe'?'present':k);
-      const body=k==='passe'?rtEsc(f):rtColor(f,k,p);
-      return `<div style="padding:3px 0;border-bottom:1px solid var(--border);font-size:14px"><span style="color:var(--purple);white-space:pre">${rtEsc(pr)}</span><span style="font-family:'Playfair Display',serif;font-style:italic">${body}</span></div>`;
-    }).join('');
-    return `<div><div style="font-size:10px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--blue);margin-bottom:4px">${label}</div>${lines}</div>`;
-  }).join('');
-  irrConjClose();
-  const o=document.createElement('div');o.id='irrConjModal';
-  o.style.cssText='position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:9999;display:flex;align-items:center;justify-content:center;padding:16px';
-  o.onclick=e=>{if(e.target===o)irrConjClose();};
-  o.innerHTML=`<div class="day-panel" style="max-width:780px;width:100%;padding:16px 18px;max-height:88vh;overflow:auto">
-    <div style="display:flex;align-items:baseline;gap:8px;flex-wrap:wrap;margin-bottom:4px"><span style="font-family:'Playfair Display',serif;font-style:italic;font-size:24px">${rtEsc(v.infinitive)}</span><span style="font-size:12px;color:var(--text3)">${rtEsc(v.translation)}</span>
-      <button class="btn" style="margin-left:auto;font-size:12px;padding:4px 10px" onclick="irrConjClose()">✕</button></div>
-    <div style="font-size:12px;color:var(--text2);margin-bottom:12px">participe passé <b>${rtEsc(v.pp)}</b> · auxiliary <b>${rtEsc(v.aux)}</b></div>
-    <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:14px 18px">${blocks}</div>
-    <div style="font-size:11px;color:var(--text3);margin-top:12px"><span style="color:var(--blue)">Stem</span> + <span style="color:var(--coral);font-weight:700">ending</span> · Esc or tap outside to close</div></div>`;
-  document.body.appendChild(o);
-  document.addEventListener('keydown',irrConjEsc);
-}
-
 function irrConjEsc(e){if(e.key==='Escape')irrConjClose();}
 function irrConjClose(){const o=document.getElementById('irrConjModal');if(o)o.remove();document.removeEventListener('keydown',irrConjEsc);}
 
@@ -6394,6 +6372,7 @@ function irrBody(quiz){
       ${rtState.lastOk?'<div style="font-size:13px;color:var(--green);margin-bottom:4px">✓ Correct</div>':(q.opts?'':`<div style="font-size:13px;color:var(--coral);text-decoration:line-through;margin-bottom:4px">${rtEsc(rtState.lastAns)}</div>`)}${note}
       <div style="font-size:22px;font-family:'Playfair Display',serif;font-style:italic;margin-bottom:6px">${shown}</div>
       <div style="font-size:12px;color:var(--text2)"><b>${grp[0]}</b> — ${grp[1]}</div>
+      ${rtState.lastOk?'':cjMissBtn(e.inf,IRR_CJ[q.tense]||q.tense,q.kind==='form'?q.p:null,rtState.lastAns)}
       ${!q.opts?'<div style="font-size:11px;color:var(--text3);margin-top:8px">Press Enter for the next one</div>':''}</div>`;
   }
   const hint=!quiz&&!rtState.answered?(rtState.irrHint?`<div style="margin-top:10px;font-size:12px;color:var(--amber)">💡 <b>${grp[0]}</b> — ${grp[1]}</div>`:`<button class="btn" style="font-size:12px;margin-top:10px" onclick="rtState.irrHint=true;renderContent();rtFocus()">💡 Hint</button>`):'';
@@ -6407,7 +6386,7 @@ function irrCheck(raw){
   const ok=good.includes(n);
   rtState.irrAccent=!ok&&good.some(g=>irrDeaccent(g)===irrDeaccent(n));
   const label=`${e.inf} · ${q.kind==='stem'?'stem':q.tense==='pp'?'participe passé':IRR_TLABEL[q.tense]+' · '+(e.imp?'il':IRR_PR[q.p])}`;
-  rtMark(ok,raw,{label,correct:q.kind==='stem'?q.answer+'-':irrFull(q)});
+  rtMark(ok,raw,{label,correct:q.kind==='stem'?q.answer+'-':irrFull(q),inf:e.inf,tense:IRR_CJ[q.tense]||q.tense,p:q.kind==='form'?q.p:null});
   if(q.retry){if(ok)rtState.correct--;else{rtState.wrong--;rtState.missed.pop();}} // second chances don't change the score
   const s=irrStats();if(!q.retry){if(!s[e.id])s[e.id]={c:0,n:0};s[e.id].n++;if(ok)s[e.id].c++;rtBump('irr_'+q.fam,ok);}
   const by=rtState.irrBy||(rtState.irrBy={});if(!by[q.fam])by[q.fam]={c:0,n:0};if(!q.retry){by[q.fam].n++;if(ok)by[q.fam].c++;}
@@ -6450,7 +6429,7 @@ function rtNext(){rtState.answered=false;rtState.idx++;renderContent();rtFocus()
 function rtProgress(){const n=rtState.queue.length||1;return `<div style="font-size:12px;color:var(--text3);margin-bottom:6px">${Math.min(rtState.idx+1,n)}/${n} · <span style="color:var(--green)">✓${rtState.correct}</span> <span style="color:var(--coral)">✗${rtState.wrong}</span></div><div class="progress-bar-wrap"><div class="progress-bar-fill" style="width:${Math.round(rtState.idx/n*100)}%"></div></div>`;}
 function rtResults(againCall,againLabel,headline){
   const total=rtState.correct+rtState.wrong,pct=total?Math.round(rtState.correct/total*100):0;
-  const missed=rtState.missed.length?`<div style="text-align:left;margin-top:1rem"><div style="font-size:12px;font-weight:500;color:var(--text2);margin-bottom:6px">To review (${rtState.missed.length})</div>${rtState.missed.map(m=>`<div style="font-size:12px;padding:5px 0;border-bottom:1px solid var(--border);display:flex;gap:10px;flex-wrap:wrap"><span style="color:var(--text3)">${rtEsc(m.label)}</span><span style="margin-left:auto;color:var(--green);font-style:italic">${rtEsc(m.correct)}</span></div>`).join('')}</div>`:'';
+  const missed=rtState.missed.length?`<div style="text-align:left;margin-top:1rem"><div style="font-size:12px;font-weight:500;color:var(--text2);margin-bottom:6px">To review (${rtState.missed.length})</div>${rtState.missed.map(m=>`<div ${cjMissAttrs(m)} style="font-size:12px;padding:7px 0;border-bottom:1px solid var(--border);display:flex;gap:10px;flex-wrap:wrap"><span style="color:var(--text3)">${rtEsc(m.label)}</span><span style="margin-left:auto;color:var(--green);font-style:italic">${rtEsc(m.correct)}</span>${m.inf?'<span style="color:var(--text3)">›</span>':''}</div>`).join('')}</div>`:'';
   return `<div class="day-panel" style="padding:1.5rem;text-align:center">
     <div style="font-size:46px;font-weight:600;color:${pct>=85?'var(--green)':pct>=65?'var(--amber)':'var(--coral)'}">${headline?rtState.correct:pct+'%'}</div>
     <div style="font-size:13px;color:var(--text2);margin-bottom:.5rem">${headline||`${rtState.correct} of ${total} correct`}</div>
@@ -10804,6 +10783,506 @@ function renderTraduireHTML() {
   const origRenderNav = renderNav;
   renderNav = function () { origRenderNav.apply(this, arguments); sync(); };
   renderNav();
+})();
+</script>
+<script>
+// ═══════════════════════════════════════
+// CONJUGUER — quick verb look-up, from anywhere and from a mistake in a drill.
+// Type an infinitive, a conjugated form or the English; every tense comes up at once.
+// Forms are built here by rule (no AI, works offline). Only a verb that isn't on the list asks the AI.
+// Nothing here writes to `state`: a look-up never adds a card to the SRS.
+// ═══════════════════════════════════════
+// infinitive:English — most common first (that order ranks the suggestions). ! = h aspiré, = means il only.
+const CJ_LIST = `être:be;avoir:have;aller:go;faire:do / make;dire:say / tell;pouvoir:be able to / can;vouloir:want;savoir:know (a fact) / know how to;devoir:have to / must / owe;venir:come;voir:see;prendre:take;mettre:put / put on;croire:believe / think;tenir:hold / keep;partir:leave;parler:speak / talk;donner:give;trouver:find;passer:pass / spend (time);rester:stay / remain;penser:think;regarder:watch / look at;aimer:love / like;demander:ask / ask for;comprendre:understand;connaître:know (a person or place);sortir:go out / take out;entrer:enter / go in;arriver:arrive / happen;attendre:wait / wait for;entendre:hear;appeler:call;rendre:give back / make;commencer:start / begin;finir:finish;choisir:choose;manger:eat;boire:drink;dormir:sleep;lire:read;écrire:write;vivre:live;habiter:live (in a place);travailler:work;acheter:buy;payer:pay;vendre:sell;ouvrir:open;fermer:close;chercher:look for;perdre:lose;gagner:win / earn;jouer:play;marcher:walk / work (function);courir:run;tomber:fall;monter:go up / take up;descendre:go down / take down;rentrer:go home / bring in;retourner:go back / turn over;revenir:come back;devenir:become;naître:be born;mourir:die;apprendre:learn / teach;expliquer:explain;répondre:answer;écouter:listen / listen to;montrer:show;porter:wear / carry;laisser:leave / let;envoyer:send;recevoir:receive;conduire:drive;suivre:follow;servir:serve;sentir:feel / smell;essayer:try;oublier:forget;aider:help;préférer:prefer;espérer:hope;arrêter:stop;changer:change;utiliser:use;falloir:be necessary;pleuvoir:rain;valoir:be worth;rappeler:call back / remind;couvrir:cover;coûter:cost;se lever:get up;se coucher:go to bed;s'appeler:be called;se souvenir:remember;s'asseoir:sit down;s'habiller:get dressed;se laver:wash (oneself);se réveiller:wake up;s'en aller:go away;abandonner:abandon / give up;abattre:knock down / slaughter;abîmer:damage;abolir:abolish;aborder:approach / tackle;aboutir:lead to / succeed;aboyer:bark;abréger:shorten;abriter:shelter;s'abriter:take shelter;absorber:absorb;s'abstenir:abstain;abuser:abuse / go too far;accélérer:accelerate;accepter:accept;accompagner:accompany / go with;accomplir:accomplish;accorder:grant;accoucher:give birth;accourir:come running;accrocher:hang up / hook;accroître:increase;accueillir:welcome;accuser:accuse;achever:complete / finish off;acquérir:acquire;actualiser:update;adapter:adapt;s'adapter:adapt / adjust;additionner:add up;adhérer:join / stick;admettre:admit;admirer:admire;adopter:adopt;adorer:adore / love;adoucir:soften;adresser:address / send;s'adresser:speak to / be aimed at;affaiblir:weaken;afficher:display / post;affirmer:assert;affronter:face / confront;agacer:annoy / irritate;agir:act;s'agir=:be about / be a matter of;agiter:shake / wave;agrandir:enlarge;aggraver:make worse;aiguiser:sharpen;ajouter:add;ajuster:adjust;alerter:alert;allonger:lengthen / stretch out;s'allonger:lie down;allumer:turn on / light;alourdir:make heavier;améliorer:improve;aménager:fit out / convert (a space);amener:bring (someone);amuser:amuse;s'amuser:have fun;analyser:analyse;animer:lead / bring to life;annoncer:announce;annuler:cancel;apercevoir:catch sight of;s'apercevoir:realise / notice;apparaître:appear;appartenir:belong;applaudir:applaud;appliquer:apply;apporter:bring (something);apprécier:appreciate / enjoy;approcher:bring closer;s'approcher:come closer;approfondir:deepen;approuver:approve;appuyer:press / lean;s'appuyer:lean / rely on;arracher:tear out / pull up;arranger:arrange / fix;s'arrêter:stop (oneself);arrondir:round off;arroser:water (plants);aspirer:suck in / vacuum;assaisonner:season (food);assembler:assemble;asseoir:sit (someone) down;assister:attend / be present at;associer:associate;assortir:match;assumer:take responsibility for;assurer:insure / assure;s'assurer:make sure;attacher:tie / attach;attaquer:attack;atteindre:reach;attendrir:move / tenderise;atterrir:land;attirer:attract;attraper:catch;augmenter:increase;autoriser:authorise;avaler:swallow;avancer:move forward;avertir:warn;avouer:confess;bâcler:botch / rush;baigner:bathe;se baigner:go for a swim;bâiller:yawn;baisser:lower;balayer:sweep;bannir:banish;baptiser:baptise / name;barrer:block / cross out;bâtir:build;battre:beat;se battre:fight;bavarder:chat;bénéficier:benefit;bénir:bless;bercer:rock (a baby);blaguer:joke;blanchir:whiten / launder;blesser:injure / hurt;bloquer:block;boiter:limp;bondir:leap;border:edge / tuck in;boucher:block / plug;boucler:buckle / curl;bouder:sulk;bouger:move;bouillir:boil;bouleverser:overwhelm;bousculer:jostle;brancher:plug in;braquer:turn the wheel / point at;bricoler:do DIY;briller:shine;briser:break;broder:embroider;bronzer:tan;brosser:brush;se brosser:brush (one's teeth, hair);brûler:burn;cacher:hide;se cacher:hide (oneself);cadrer:frame / fit;calculer:calculate;caler:stall / wedge;calmer:calm;se calmer:calm down;cambrioler:burgle;camper:camp;caresser:stroke;casser:break;causer:cause / chat;céder:give up / give way;célébrer:celebrate;cesser:cease;chanter:sing;charger:load / charge;se charger:take care of;chasser:hunt / chase away;chatouiller:tickle;chauffer:heat;chausser:put on (shoes);chuchoter:whisper;circuler:move around / drive;citer:quote;classer:file / classify;cliquer:click;clouer:nail;cocher:tick / check;coiffer:do (someone's) hair;se coiffer:do one's hair;coincer:jam / wedge;collaborer:collaborate;collectionner:collect;coller:stick;combattre:fight against;combiner:combine;combler:fill in / fulfil;commander:order;commenter:comment on;commettre:commit;communiquer:communicate;comparer:compare;compenser:compensate;compléter:complete;compliquer:complicate;composer:compose / dial;composter:punch (a ticket) / compost;compromettre:compromise;compter:count / intend to;concentrer:concentrate;se concentrer:concentrate / focus;concevoir:design / conceive;concerner:concern;conclure:conclude;concourir:compete / contribute;confier:entrust / confide;confirmer:confirm;confondre:mix up;congeler:freeze (food);conjuguer:conjugate;conquérir:conquer;consacrer:devote;conseiller:advise;consentir:consent;conserver:keep / preserve;considérer:consider;consister:consist;constater:note / observe;constituer:make up / constitute;construire:build;consulter:consult;contacter:contact;contenir:contain;contenter:satisfy;se contenter:make do with;conter:tell (a story);continuer:continue;contourner:go around;contraindre:compel;contredire:contradict;contribuer:contribute;contrôler:check / control;convaincre:convince;convenir:suit / agree;convertir:convert;convoquer:summon;copier:copy;corriger:correct;côtoyer:rub shoulders with;coucher:put to bed;coudre:sew;couler:flow / sink;couper:cut;cracher:spit;craindre:fear;craquer:crack / give in;créer:create;creuser:dig;crever:burst / die;crier:shout;critiquer:criticise;croiser:cross / run into;croître:grow;cueillir:pick (flowers, fruit);cuire:cook;cuisiner:cook;cultiver:grow / cultivate;danser:dance;dater:date;déballer:unpack;débarquer:disembark / turn up;débarrasser:clear (the table);se débarrasser:get rid of;débattre:debate;déborder:overflow;déboucher:unblock / uncork;se débrouiller:manage / get by;débuter:begin;décéder:die / pass away;décevoir:disappoint;décharger:unload;déchirer:tear;décider:decide;se décider:make up one's mind;déclarer:declare;déclencher:trigger;décoller:take off (plane) / unstick;décongeler:defrost;déconseiller:advise against;décorer:decorate;découper:cut up / carve;décourager:discourage;découvrir:discover;décrire:describe;décrocher:pick up (phone) / unhook;déduire:deduce / deduct;défaire:undo;défendre:defend / forbid;définir:define;dégager:clear / free;dégringoler:tumble down;déguster:taste / savour;déjeuner:have lunch;délivrer:deliver / issue;déménager:move house;demeurer:remain / live;démarrer:start (a car);démissionner:resign;démolir:demolish;démonter:take apart;démontrer:demonstrate;dénicher:unearth / track down;dénoncer:denounce;dépanner:repair / help out;se dépêcher:hurry;dépendre:depend;dépenser:spend (money);déplacer:move (something);se déplacer:get around / travel;déplaire:displease;déplorer:deplore;déposer:drop off / put down;déprimer:depress / be depressed;déranger:disturb;déraper:skid;se dérouler:take place / unfold;désembuer:demist;désapprouver:disapprove of;déshabiller:undress;se déshabiller:get undressed;désigner:designate;désirer:desire;désobéir:disobey;désoler:upset;dessiner:draw;détacher:detach / untie;détailler:detail;déteindre:run (colour) / fade;détendre:relax / loosen;se détendre:relax;déterminer:determine;détester:hate;détourner:divert;détruire:destroy;dévaliser:rob / strip bare;développer:develop;deviner:guess;dévorer:devour;dicter:dictate;différer:differ / postpone;diffuser:broadcast;digérer:digest;diminuer:decrease;dîner:have dinner;diriger:manage / direct;se diriger:head towards;discerner:discern;discuter:discuss;disparaître:disappear;disposer:arrange / have available;se disputer:argue;dissoudre:dissolve;dissuader:dissuade;distinguer:distinguish;distraire:entertain / distract;distribuer:distribute;diviser:divide;divorcer:divorce;dominer:dominate;dompter:tame;dorer:brown (food) / gild;doubler:overtake / double;se doucher:take a shower;douter:doubt;se douter:suspect;dresser:set (a table) / draw up;durer:last;éblouir:dazzle;écarquiller:open wide (eyes);écarter:move apart / rule out;échanger:exchange;s'échapper:escape;échouer:fail;éclaircir:lighten / clear up;éclairer:light / enlighten;éclater:burst;économiser:save;s'écouler:flow / go by (time);écraser:crush / run over;s'écrouler:collapse;éditer:publish / edit;effacer:erase;effectuer:carry out;s'effondrer:collapse;s'efforcer:endeavour;effrayer:frighten;égarer:mislay;s'égarer:get lost;égayer:brighten up;élaborer:draw up / develop;élargir:widen;élever:raise;éliminer:eliminate;élire:elect;s'éloigner:move away;emballer:wrap / pack;embarquer:board;embaucher:hire;embellir:make more beautiful;embêter:bother / annoy;embrasser:kiss;émettre:emit / issue;emménager:move in;emmener:take (someone);émouvoir:move (emotionally);s'emparer:seize;empêcher:prevent;s'empêcher:stop oneself;employer:use / employ;emporter:take away;emprunter:borrow;encadrer:frame / supervise;enchaîner:link / move straight on;encourager:encourage;endommager:damage;endormir:put to sleep;s'endormir:fall asleep;énerver:annoy;s'énerver:get annoyed;enfermer:lock up;enfiler:slip on (clothes);s'enfuir:run away;engager:hire / commit;s'engager:commit oneself;enlever:remove / take off;ennuyer:bore / annoy;s'ennuyer:be bored;énoncer:state;enregistrer:record / save;enrichir:enrich;enseigner:teach;entamer:start / open;entasser:pile up;s'entendre:get along;enterrer:bury;entourer:surround;entraîner:lead to / train;s'entraîner:practise / train;entreprendre:undertake;entretenir:maintain;entrevoir:glimpse;envahir:invade;envelopper:wrap;envier:envy;envisager:consider / plan;s'envoler:fly away;épargner:save / spare;épeler:spell;éplucher:peel;épouser:marry;éprouver:feel / test;épuiser:exhaust;équilibrer:balance;équiper:equip;errer:wander;escalader:climb;estimer:estimate / consider;essuyer:wipe / dry;établir:establish;étaler:spread out;éteindre:turn off / put out;étendre:spread / hang out;éternuer:sneeze;étonner:surprise;s'étonner:be surprised;étouffer:suffocate;étourdir:stun;étudier:study;s'évanouir:faint;éveiller:awaken;éviter:avoid;évoluer:evolve;évoquer:mention / evoke;exagérer:exaggerate;examiner:examine;exceller:excel;exclure:exclude;excuser:excuse;s'excuser:apologise;exécuter:carry out / execute;exercer:exercise / practise;exiger:demand;exister:exist;expédier:send / ship;exploiter:exploit / run;explorer:explore;exposer:exhibit / expose;exprimer:express;s'exprimer:express oneself;extraire:extract;fabriquer:manufacture / make;se fâcher:get angry;faciliter:make easier;faiblir:weaken;faillir:nearly do;farcir:stuff (food);fatiguer:tire;se fatiguer:get tired;favoriser:favour;feindre:feign;féliciter:congratulate;fendre:split;fêter:celebrate;feuilleter:leaf through;ficher:file / do (informal);se fier:trust;figer:freeze / set;figurer:appear / feature;filer:spin / dash off;filmer:film;financer:finance;fixer:fix / set;flâner:stroll;flatter:flatter;fleurir:flower / blossom;flotter:float;foncer:charge ahead / darken;fonctionner:work / function;fonder:found;fondre:melt;forcer:force;forger:forge;former:form / train;fouiller:search / dig;fournir:supply;fracasser:smash;franchir:cross / clear;frapper:hit / knock;freiner:brake;fréquenter:frequent / see (people);frire:fry;frotter:rub;fuir:flee / leak;fumer:smoke;gâcher:spoil / waste;garantir:guarantee;garder:keep / look after;garer:park;se garer:park;gaspiller:waste;gâter:spoil (a child);geler:freeze;gémir:moan;gêner:bother / embarrass;gérer:manage;glisser:slip / slide;gonfler:inflate / swell;goûter:taste;grandir:grow / grow up;gratter:scratch;graver:engrave;grêler=:hail;grelotter:shiver;griller:grill / run (a red light);grimper:climb;grogner:growl / grumble;gronder:scold / rumble;grossir:put on weight;guérir:cure / recover;guetter:watch out for;guider:guide;habiller:dress;habituer:accustom;s'habituer:get used to;hacher!:chop / mince;haïr!:hate;hanter!:haunt;harceler!:harass;hasarder!:venture;hâter!:hasten;se hâter!:hurry;hausser!:raise / shrug;hériter:inherit;hésiter:hesitate;heurter!:bump into;hocher!:nod / shake (head);humilier:humiliate;hurler!:yell / howl;hydrater:moisturise / hydrate;identifier:identify;ignorer:not know / ignore;illustrer:illustrate;imaginer:imagine;imiter:imitate;s'impatienter:get impatient;implanter:set up / establish;impliquer:imply / involve;importer:import / matter;imposer:impose;impressionner:impress;imprimer:print;improviser:improvise;inciter:encourage / incite;inclure:include;indiquer:indicate;influencer:influence;informer:inform;s'informer:find out;inquiéter:worry (someone);s'inquiéter:worry;inscrire:write down / register;s'inscrire:sign up;insérer:insert;s'insérer:fit in / merge;insister:insist;inspirer:inspire / breathe in;installer:install;s'installer:settle in;instruire:instruct;insulter:insult;interdire:forbid;intéresser:interest;s'intéresser:be interested in;interpréter:interpret;interroger:question;interrompre:interrupt;intervenir:intervene;introduire:introduce / insert;inventer:invent;investir:invest;inviter:invite;irriter:irritate;isoler:isolate / insulate;jaillir:gush out;jardiner:garden;jaunir:turn yellow;jeter:throw / throw away;joindre:join / reach;jouir:enjoy;juger:judge;jurer:swear;justifier:justify;klaxonner:honk;lâcher:let go;lancer:throw / launch;laver:wash;lécher:lick;lever:raise / lift;libérer:free;licencier:lay off;lier:link / bind;limiter:limit;livrer:deliver;loger:house / stay;louer:rent / praise;luire:gleam;lutter:struggle;mâcher:chew;maigrir:lose weight;maintenir:maintain;maîtriser:master / control;manifester:demonstrate / show;manipuler:handle;manquer:miss / be lacking;maquiller:make up;se maquiller:put on make-up;marier:marry off / match;se marier:get married;marquer:mark / score;masquer:hide / mask;matcher:match;maudire:curse;se méfier:be wary of;mélanger:mix;se mêler:get involved in;menacer:threaten;mener:lead;mentionner:mention;mentir:lie;mépriser:despise;mériter:deserve;mesurer:measure;se mettre:start / put oneself;meubler:furnish;mijoter:simmer;mincir:slim down;modifier:modify;moisir:go mouldy;moquer:mock;se moquer:make fun of;mordre:bite;se moucher:blow one's nose;moudre:grind;mouiller:wet;multiplier:multiply;munir:equip;mûrir:ripen / mature;nager:swim;négliger:neglect;négocier:negotiate;neiger=:snow;nettoyer:clean;nier:deny;nommer:name;noter:note;nouer:tie / knot;nourrir:feed;se noyer:drown;noyer:drown;nuire:harm;obéir:obey;objecter:object;obliger:oblige / force;observer:observe;obtenir:get / obtain;occuper:occupy;s'occuper:take care of;offenser:offend;offrir:offer / give (a gift);omettre:omit;opérer:operate;s'opposer:oppose;ordonner:order / tidy;organiser:organise;orner:adorn;oser:dare;ôter:take off;pâlir:turn pale;paniquer:panic;paraître:seem / appear;parcourir:travel through / skim;pardonner:forgive;parier:bet;partager:share;participer:take part;parvenir:reach / manage to;se passer:happen;patienter:wait patiently;patiner:skate / slip;pêcher:fish;pécher:sin;peigner:comb;se peigner:comb one's hair;peindre:paint;peler:peel;pencher:lean / tilt;se pencher:lean over / look into;pendre:hang;pénétrer:enter / penetrate;percer:pierce / drill;percevoir:perceive / collect;percuter:crash into;perfectionner:perfect;permettre:allow;persister:persist;persuader:persuade;peser:weigh;photographier:photograph;piloter:fly / pilot;pincer:pinch;piquer:sting / prick;placer:place;plaindre:pity;se plaindre:complain;plaire:please;plaisanter:joke;planifier:plan;planter:plant;pleurer:cry;plier:fold;plonger:dive;poignarder:stab;poncer:sand;poser:put down / ask (a question);posséder:own;poster:post;poursuivre:pursue / continue;pousser:push / grow;pratiquer:practise;précéder:precede;prêcher:preach;préciser:specify;prédire:predict;préparer:prepare;se préparer:get ready;prescrire:prescribe;présenter:present / introduce;se présenter:introduce oneself;préserver:preserve;présider:chair;presser:press / squeeze;se presser:hurry;prétendre:claim;prêter:lend;prétexter:give as an excuse;prévaloir:prevail;prévenir:warn / let know;prévoir:plan / foresee;prier:pray / beg;priver:deprive;procéder:proceed;procurer:provide;produire:produce;se produire:happen;profiter:make the most of;programmer:schedule / programme;progresser:progress;projeter:plan / project;prolonger:extend;se promener:go for a walk;promener:walk (a dog);promettre:promise;prononcer:pronounce;proposer:suggest / offer;protéger:protect;protester:protest;prouver:prove;provenir:come from;provoquer:cause / provoke;publier:publish;puer:stink;punir:punish;quitter:leave (a person or place);raccompagner:see home;raccourcir:shorten;raccrocher:hang up (phone);raconter:tell (a story);rafraîchir:refresh;raisonner:reason;rajeunir:rejuvenate;ralentir:slow down;ramasser:pick up;ramener:bring back;ranger:tidy up / put away;se rappeler:remember;rapporter:bring back / report;rapprocher:bring closer;raser:shave (someone);se raser:shave;rassembler:gather;rassurer:reassure;rater:miss / fail;rattraper:catch up with;rayer:scratch / cross out;réagir:react;réaliser:carry out / realise;réapparaître:reappear;rebondir:bounce;réchauffer:warm up;rechercher:search for;réclamer:demand / claim;récolter:harvest;recommander:recommend;recommencer:start again;récompenser:reward;réconcilier:reconcile;reconnaître:recognise;reconstruire:rebuild;recopier:copy out;recoudre:sew back on;recouvrir:cover;rectifier:rectify;recueillir:collect / take in;reculer:move back;récupérer:recover / get back;recycler:recycle;redevenir:become again;redire:say again;rédiger:write / draft;redoubler:repeat (a year);redouter:dread;réduire:reduce;refaire:redo;réfléchir:think / reflect;refléter:reflect;refroidir:cool down;se réfugier:take refuge;refuser:refuse;régaler:treat (to food);se régaler:enjoy a delicious meal;régler:settle / adjust;régner:reign;regretter:regret;regrouper:group together;rejeter:reject;rejoindre:join / meet up with;se réjouir:be delighted;relever:raise / pick up;relier:connect;relire:reread;remarquer:notice;rembourser:refund;remercier:thank;remettre:put back / hand over;remonter:go back up;remplacer:replace;remplir:fill / fill in;remporter:win / take away;remuer:stir / move;renaître:be reborn;rencontrer:meet;se rendre:go / surrender;renforcer:strengthen;renoncer:give up;rénover:renovate;renseigner:inform;se renseigner:find out;renverser:knock over / spill;renvoyer:send back / dismiss;répandre:spread / spill;réparer:repair;repartir:leave again;répartir:distribute;repasser:iron / go by again;repeindre:repaint;se repentir:repent;repérer:spot / locate;répéter:repeat;replacer:put back;replier:fold up;reporter:postpone;reposer:put back down;se reposer:rest;repousser:push back / postpone;reprendre:resume / take back;représenter:represent;reprocher:reproach;réserver:book / reserve;résider:reside;résister:resist;résonner:resound;résoudre:solve;respecter:respect;respirer:breathe;ressembler:look like;ressentir:feel;resservir:serve again;ressortir:go out again / stand out;restaurer:restore;résulter:result;résumer:summarise;rétablir:restore;retarder:delay;retenir:remember / hold back;se retenir:hold oneself back;retirer:withdraw / remove;retomber:fall again;retrouver:find again / meet up with;se retrouver:meet up / end up;réunir:gather;se réunir:meet;réussir:succeed / pass (an exam);réveiller:wake (someone) up;révéler:reveal;revendre:resell;rêver:dream;réviser:revise / service (a car);revivre:relive;revoir:see again;rigoler:laugh / joke;rincer:rinse;rire:laugh;risquer:risk;rivaliser:compete;rompre:break / break up;ronfler:snore;rougir:blush / turn red;rouiller:rust;rouler:roll / drive;rouspéter:grumble;saigner:bleed;saisir:seize / grasp;salir:dirty;saluer:greet;satisfaire:satisfy;sauter:jump;sauvegarder:save / back up;sauver:save;se sauver:run away;savourer:savour;sécher:dry;secouer:shake;secourir:rescue;séduire:charm / seduce;séjourner:stay;sélectionner:select;sembler:seem;semer:sow;séparer:separate;se séparer:split up;serrer:tighten / squeeze;se servir:help oneself / use;se sentir:feel (well, ill);siéger:sit (on a body);siffler:whistle;signaler:point out / report;signer:sign;signifier:mean;simplifier:simplify;skier:ski;soigner:treat / look after;sombrer:sink;sonner:ring;souffler:blow;souffrir:suffer;souhaiter:wish;soulager:relieve;soulever:lift;souligner:underline / stress;soumettre:submit;soupçonner:suspect;soupirer:sigh;sourire:smile;sous-titrer:subtitle;soustraire:subtract;soutenir:support;se spécialiser:specialise;stationner:park;stresser:stress;subir:undergo / suffer;substituer:substitute;subvenir:provide for;succéder:succeed / follow;sucrer:sweeten;suer:sweat;suffire:be enough;suggérer:suggest;supplier:beg;supporter:put up with / bear;supposer:suppose;supprimer:delete;surgir:appear suddenly;surmonter:overcome;surprendre:surprise;sursauter:jump (with fright);surveiller:watch over;survenir:occur;survivre:survive;suspendre:hang / suspend;tacher:stain;tâcher:try to;tailler:prune / trim;se taire:be quiet;taire:keep quiet about;taper:type / hit;tarder:take a long time;teindre:dye;télécharger:download;téléphoner:phone;témoigner:testify;tendre:stretch / hold out;tenter:try / tempt;terminer:finish;tester:test;tirer:pull / shoot;tisser:weave;tolérer:tolerate;tondre:mow;toucher:touch;tourner:turn / film;tousser:cough;tracer:draw / trace;traduire:translate;trahir:betray;traîner:drag / hang around;traire:milk;traiter:treat;transférer:transfer;transformer:transform;transmettre:pass on;transpirer:sweat;transporter:transport;traverser:cross;trébucher:trip;trembler:tremble;tremper:soak / dip;tressaillir:shudder;tricher:cheat;tricoter:knit;trier:sort;tromper:deceive;se tromper:make a mistake;troubler:disturb;se trouver:be located;tuer:kill;tutoyer:address as tu;unir:unite;user:wear out;vaincre:defeat;valider:validate;varier:vary;veiller:stay up / watch over;venger:avenge;verdir:turn green;vérifier:check;verrouiller:lock;verser:pour / pay in;vêtir:clothe;vider:empty;vieillir:age / grow old;viser:aim;visiter:visit (a place);vivifier:invigorate;voler:fly / steal;voter:vote;vouvoyer:address as vous;voyager:travel;vaporiser:spray;se blesser:hurt oneself;se casser:break (an arm, a leg);se changer:get changed;se comporter:behave;se connaître:know each other;se consacrer:devote oneself;se demander:wonder;se faire:be done / make for oneself;se fermer:close;se glisser:slip in;se laisser:let oneself;se parler:talk to each other;se plaire:enjoy being somewhere;se perdre:get lost;se poser:land / arise (question);se préoccuper:be concerned;se prononcer:be pronounced / give an opinion;se quitter:part;se regarder:look at oneself / each other;se rencontrer:meet each other;se salir:get dirty;se sécher:dry oneself;se suivre:follow one another;se tenir:stand / behave;se tourner:turn round;se voir:see each other / be visible;se vendre:be sold;s'accorder:agree;s'acheter:buy for oneself;s'accrocher:hang on;s'aggraver:get worse;s'aimer:love each other;s'améliorer:get better;s'arranger:work out / come to an arrangement;s'attaquer:tackle;s'attendre:expect;s'écrire:be written / write to each other;s'éteindre:go out / switch off;s'ouvrir:open;arpenter:pace up and down;dépasser:overtake / exceed;déguiser:disguise;embouteiller:bottle;fermenter:ferment;vendanger:harvest grapes;vinifier:make into wine;décanter:decant;carafer:decant (young wine);encaver:put in the cellar;trinquer:clink glasses;grignoter:snack;mariner:marinate;pétrir:knead;râper:grate;rissoler:brown (food);rôtir:roast;saler:salt;poivrer:pepper;épicer:spice;fouetter:whip;mixer:blend;mousser:foam;égoutter:drain;émincer:slice thinly;flamber:flambé / blaze;carreler:tile;cimenter:cement;clôturer:fence in / close;dévisser:unscrew;visser:screw;enduire:coat / plaster;plâtrer:plaster;raboter:plane;scier:saw;souder:weld;tapisser:wallpaper;vernir:varnish;niveler:level;étanchéifier:make watertight;crépir:roughcast;chiffrer:cost / put a figure on;facturer:invoice;rembobiner:rewind;sous-louer:sublet;sous-estimer:underestimate;surestimer:overestimate;télétravailler:work from home;numériser:digitise / scan;coder:code;zoomer:zoom;désherber:weed;bêcher:dig over;tamiser:sift;défiler:parade / scroll;dévier:deviate;rétrograder:change down / demote;virer:turn / transfer / fire;dévaler:hurtle down;dépister:screen for / detect;vacciner:vaccinate;opter:opt;rebrousser:turn back;rétrécir:shrink;épaissir:thicken;durcir:harden;obscurcir:darken;noircir:blacken;bleuir:turn blue;enfouir:bury;engloutir:gobble up;enlaidir:make ugly;épanouir:make blossom;s'épanouir:blossom / thrive;s'évader:escape;s'exercer:practise;fléchir:bend;gravir:climb;ravir:delight;rugir:roar;vomir:vomit;vrombir:hum / roar;s'assoupir:doze off;s'enrichir:get rich;s'enrhumer:catch a cold;s'écarter:move aside;s'attarder:linger;s'embrasser:kiss each other;s'essuyer:wipe oneself;s'exclamer:exclaim;s'imaginer:imagine;s'interroger:wonder;s'obstiner:persist stubbornly;s'orienter:find one's way;acquitter:pay off / acquit;adjoindre:attach / add;affranchir:stamp (mail) / free;amorcer:begin / prime;assaillir:assail;astreindre:compel;bousiller:wreck (informal);bosser:work (informal);bouffer:eat (informal);piger:get / understand (informal);kiffer:love (informal);draguer:flirt with / dredge;engueuler:tell off (informal);flipper:freak out (informal);galérer:struggle (informal);gueuler:yell (informal);paumer:lose (informal);picoler:booze (informal);râler:moan / grumble;roupiller:snooze (informal);déconner:mess around (informal);zapper:skip / channel-hop;cartonner:be a hit (informal);circonscrire:contain / confine;coïncider:coincide;comparaître:appear (in court);concéder:concede;confectionner:make / prepare;contempler:gaze at;corrompre:corrupt;décrypter:decipher;dédier:dedicate;dédommager:compensate;défavoriser:put at a disadvantage;dégrader:damage / degrade;délaisser:neglect;démentir:deny;desservir:serve (a stop) / clear (the table);détenir:hold / possess;dévoiler:unveil;dévêtir:undress;dissimuler:conceal;divertir:entertain;s'avérer:turn out to be;ébaucher:sketch out;échapper:escape / slip;écœurer:sicken;effleurer:brush against;s'émerveiller:marvel;émerger:emerge;émigrer:emigrate;empiéter:encroach;encaisser:cash / take (a blow);enfreindre:break (a rule);enjamber:step over;enquêter:investigate;entraver:hinder;s'éprendre:fall in love;esquisser:sketch;étreindre:embrace;exaucer:grant (a wish);exempter:exempt;fuser:burst out;gifler:slap;hiberner:hibernate;illuminer:light up;immigrer:immigrate;imprégner:soak / permeate;incarner:embody;léguer:bequeath;méconnaître:be unaware of;mobiliser:mobilise;moderniser:modernise;naviguer:sail / navigate;patrouiller:patrol;percher:perch;perdurer:endure;plaider:plead;pourvoir:provide for / fill (a post);précipiter:hasten;se précipiter:rush;promouvoir:promote;proscrire:ban;proliférer:proliferate;rattacher:attach / link;ravager:devastate;recruter:recruit;rehausser:raise / enhance;requérir:require;resplendir:shine brightly;restituer:give back;restreindre:restrict;rétorquer:retort;retransmettre:broadcast / relay;sanctionner:penalise;scruter:scrutinise;solliciter:request;sonder:probe / poll;souscrire:subscribe;stimuler:stimulate;subsister:remain;surplomber:overhang;susciter:arouse;tarir:dry up;tergiverser:dither;transcrire:transcribe;trancher:slice / settle;valoriser:enhance / promote;vénérer:revere;vexer:hurt / offend;équivaloir:be equivalent;absoudre:absolve;joncher:litter;ceindre:encircle;geindre:whimper;accéder:access / reach;actionner:activate;affecter:affect / assign;allécher:tempt;alléger:lighten;aérer:air / ventilate;altérer:alter / spoil;amortir:cushion / pay off;appréhender:dread / apprehend;assécher:drain;attribuer:award / attribute;baliser:mark out;caractériser:characterise;chronométrer:time;collecter:collect;conférer:confer;converser:converse;coopérer:cooperate;coordonner:coordinate;débloquer:unblock;décaler:shift / move back;délibérer:deliberate;déléguer:delegate;dépérir:waste away;désespérer:despair;déshydrater:dehydrate;désintéresser:pay off;détériorer:damage;diagnostiquer:diagnose;égaler:equal;enivrer:intoxicate;évacuer:evacuate;évaluer:assess;excéder:exceed;générer:generate;héberger:host / put up;incorporer:blend in / incorporate;intégrer:integrate / join;s'intégrer:fit in;libeller:make out (a cheque);majorer:increase;modérer:moderate;muter:transfer / mutate;opposer:oppose / contrast;parrainer:sponsor;persévérer:persevere;prélever:deduct / take (a sample);prospérer:prosper;rééduquer:rehabilitate;régénérer:regenerate;réitérer:repeat;rémunérer:pay;résilier:cancel (a contract);ressusciter:revive;retaper:do up (a house);saccager:ransack;sécréter:secrete;simuler:simulate;sous-traiter:subcontract;tempérer:temper;verbaliser:fine / put into words;activer:activate;annoter:annotate;archiver:archive;argumenter:argue a case;articuler:articulate;avaliser:endorse;balancer:swing / throw out;capter:pick up (a signal);captiver:captivate;certifier:certify;chatter:chat online;chiner:hunt for antiques;cligner:blink;commercialiser:market;contester:dispute;cotiser:pay contributions / chip in;couronner:crown;crocheter:pick (a lock) / crochet;débiter:debit;déchiffrer:decipher;décoiffer:mess up (hair);dédicacer:sign (a book);dégoûter:disgust;déjouer:thwart;démêler:untangle;dépayser:give a change of scene;dépoussiérer:dust;dérouler:unroll;désactiver:deactivate;emboîter:fit together;empiler:stack;enchanter:delight;encombrer:clutter;endosser:endorse / take on;enfler:swell;enfoncer:push in / drive in;engendrer:generate / engender;enrager:be furious;entrebâiller:open slightly;épater:amaze;essouffler:wind / leave breathless;étiqueter:label;évincer:oust;exporter:export;falsifier:falsify;fasciner:fascinate;fêler:crack;ficeler:tie up;fidéliser:win the loyalty of;fignoler:polish / add finishing touches to;flairer:sniff out;frémir:quiver / simmer;froisser:crumple / offend;fusionner:merge;garnir:garnish / fill;gommer:rub out;gratiner:brown under the grill;greffer:graft / transplant;grincer:creak;happer!:snap up;harmoniser:harmonise;hisser!:hoist;inaugurer:inaugurate;indemniser:compensate;infliger:inflict;innover:innovate;inspecter:inspect;instaurer:establish;interagir:interact;intimider:intimidate;jalonner:mark out;jauger:size up;jongler:juggle;labourer:plough;lasser:tire / weary;lisser:smooth;longer:run along / walk along;maçonner:build (in masonry);maltraiter:mistreat;marchander:haggle;marteler:hammer;masser:massage;méditer:meditate;mémoriser:memorise;militer:campaign;miser:bet / bank on;motiver:motivate;neutraliser:neutralise;obséder:obsess;octroyer:grant;paralyser:paralyse;parfumer:perfume / flavour;parsemer:sprinkle;passionner:fascinate;pâtir:suffer;persécuter:persecute;perturber:disrupt;pester:curse / grumble;pivoter:pivot;plafonner:reach a ceiling;planer:glide;pointer:point / clock in;polir:polish;polluer:pollute;pondre:lay (an egg);postuler:apply (for a job);préoccuper:worry / concern;privilégier:favour;propager:spread;puiser:draw (from);quémander:beg for;questionner:question;rabattre:fold back / bring down;raccorder:connect;raffoler:be crazy about;raidir:stiffen;ranimer:revive;rassasier:satisfy (hunger);rayonner:radiate;redémarrer:restart;redresser:straighten up;refermer:close again;réfuter:refute;regagner:get back to / regain;réinventer:reinvent;rejouer:replay;relâcher:release / loosen;relancer:relaunch / follow up with;remédier:remedy;se remarier:remarry;renier:disown;rentabiliser:make profitable;répliquer:retort;reproduire:reproduce;se reproduire:happen again / reproduce;restructurer:restructure;réutiliser:reuse;revendiquer:claim;ronger:gnaw;ruiner:ruin;sacrifier:sacrifice;savonner:soap;sillonner:criss-cross;socialiser:socialise;stocker:store;submerger:submerge / overwhelm;subventionner:subsidise;suppléer:make up for / stand in for;surfer:surf;surgeler:deep-freeze;survoler:fly over / skim;tapoter:tap / pat;tinter:tinkle / jingle;tordre:twist;trafiquer:traffic / tamper with;trépigner:stamp one's feet;triompher:triumph;troquer:barter;truquer:rig / fake;unifier:unify;usiner:machine;vaciller:wobble / flicker;vanter:praise;se vanter:boast;végéter:vegetate;ventiler:ventilate;visualiser:visualise;vouer:devote / vow;accabler:overwhelm;s'accroupir:crouch;affamer:starve;s'affoler:panic;alimenter:feed / supply;allaiter:breastfeed;ancrer:anchor;apaiser:soothe;s'attacher:become attached;balbutier:stammer;cerner:surround / figure out;choquer:shock;coloriser:colourise;colorier:colour in;croquer:crunch / sketch;débrancher:unplug;se dégourdir:stretch (one's legs);se dégrader:deteriorate;dérober:steal;se désaltérer:quench one's thirst;désinfecter:disinfect;se disperser:scatter;s'endetter:get into debt;s'entraider:help each other;s'épuiser:wear oneself out;s'évaporer:evaporate;fracturer:fracture / break open;gercer:chap;gicler:squirt;glacer:chill / ice;gratifier:reward;héler!:hail (a taxi);hacker!:hack;hennir!:neigh;huer!:boo;infuser:infuse / steep;jumeler:twin;langer:change (a baby);lustrer:polish;orienter:orient / position;panser:dress (a wound);piler:crush / slam on the brakes;piétiner:trample / stand still;pisser:pee (informal);se plier:comply;rallonger:lengthen;ravitailler:supply / refuel;rebaptiser:rename;recaler:fail (a candidate);rembourrer:pad;renifler:sniff;ricaner:snigger;roder:run in / polish;rôder:prowl;saupoudrer:sprinkle;siroter:sip;soutirer:rack (wine) / extract;tâter:feel (by touch);vibrer:vibrate;voiler:veil;se vautrer:sprawl;chaptaliser:chaptalise (wine);millésimer:date (a vintage);palisser:train (vines);rogner:trim / clip;ouiller:top up (a barrel);bâtonner:stir the lees`;
+
+// Irregular models: infinitive | prefixes that follow it | présent | futur stem | participe passé | subjonctif | impératif
+// Subjonctif: blank = from ils / nous, one stem, "ils stem,nous stem", or all six forms. Impératif: blank = from the présent, - = none.
+const CJ_IRR = `être||suis es est sommes êtes sont|ser|été|sois sois soit soyons soyez soient|sois soyons soyez
+avoir||ai as a avons avez ont|aur|eu|aie aies ait ayons ayez aient|aie ayons ayez
+aller||vais vas va allons allez vont|ir|allé|aill,all|va allons allez
+faire|re dé satis contre|fais fais fait faisons faites font|fer|fait|fass|
+dire|re|dis dis dit disons dites disent|dir|dit||
+dire|contre inter pré dé mé|dis dis dit disons disez disent|dir|dit||
+maudire||maudis maudis maudit maudissons maudissez maudissent|maudir|maudit||
+pouvoir||peux peux peut pouvons pouvez peuvent|pourr|pu|puiss|-
+vouloir||veux veux veut voulons voulez veulent|voudr|voulu|veuill,voul|veuille veuillons veuillez
+savoir||sais sais sait savons savez savent|saur|su|sach|sache sachons sachez
+devoir||dois dois doit devons devez doivent|devr|dû||-
+falloir||x x faut x x x|faudr|fallu|faill|-
+pleuvoir||x x pleut x x x|pleuvr|plu|pleuv|-
+valoir|équi|vaux vaux vaut valons valez valent|vaudr|valu|vaill,val|
+prévaloir||prévaux prévaux prévaut prévalons prévalez prévalent|prévaudr|prévalu||
+voir|re entre|vois vois voit voyons voyez voient|verr|vu||
+prévoir||prévois prévois prévoit prévoyons prévoyez prévoient|prévoir|prévu||
+pourvoir||pourvois pourvois pourvoit pourvoyons pourvoyez pourvoient|pourvoir|pourvu||
+recevoir||reçois reçois reçoit recevons recevez reçoivent|recevr|reçu||
+apercevoir||aperçois aperçois aperçoit apercevons apercevez aperçoivent|apercevr|aperçu||
+concevoir||conçois conçois conçoit concevons concevez conçoivent|concevr|conçu||
+décevoir||déçois déçois déçoit décevons décevez déçoivent|décevr|déçu||
+percevoir||perçois perçois perçoit percevons percevez perçoivent|percevr|perçu||
+mouvoir|é pro|meus meus meut mouvons mouvez meuvent|mouvr|mu||
+asseoir||assieds assieds assied asseyons asseyez asseyent|assiér|assis||
+prendre|ap com entre é re sur mé|prends prends prend prenons prenez prennent|prendr|pris||
+mettre|ad com compro é o per pro re sou trans retrans|mets mets met mettons mettez mettent|mettr|mis||
+battre|a ra com dé é re|bats bats bat battons battez battent|battr|battu||
+connaître|re mé|connais connais connaît connaissons connaissez connaissent|connaîtr|connu||
+paraître|ap com dis réap trans|parais parais paraît paraissons paraissez paraissent|paraîtr|paru||
+naître|re|nais nais naît naissons naissez naissent|naîtr|né||
+croître||croîs croîs croît croissons croissez croissent|croîtr|crû||
+accroître||accrois accrois accroît accroissons accroissez accroissent|accroîtr|accru||
+boire||bois bois boit buvons buvez boivent|boir|bu||
+croire||crois crois croit croyons croyez croient|croir|cru||
+plaire|dé com|plais plais plaît plaisons plaisez plaisent|plair|plu||
+taire||tais tais tait taisons taisez taisent|tair|tu||
+lire|re é réé|lis lis lit lisons lisez lisent|lir|lu||
+rire|sou|ris ris rit rions riez rient|rir|ri||
+suffire||suffis suffis suffit suffisons suffisez suffisent|suffir|suffi||
+frire||fris fris frit x x x|frir|frit|x|-
+cuire|re|cuis cuis cuit cuisons cuisez cuisent|cuir|cuit||
+conduire|re|conduis conduis conduit conduisons conduisez conduisent|conduir|conduit||
+duire|dé en intro pro ré repro sé tra|duis duis duit duisons duisez duisent|duir|duit||
+struire|con recon in|struis struis struit struisons struisez struisent|struir|struit||
+détruire||détruis détruis détruit détruisons détruisez détruisent|détruir|détruit||
+nuire||nuis nuis nuit nuisons nuisez nuisent|nuir|nui||
+luire|re|luis luis luit luisons luisez luisent|luir|lui||
+écrire|r ré|écris écris écrit écrivons écrivez écrivent|écrir|écrit||
+scrire|circon in pre pro sou tran réin|scris scris scrit scrivons scrivez scrivent|scrir|scrit||
+décrire||décris décris décrit décrivons décrivez décrivent|décrir|décrit||
+suivre|pour|suis suis suit suivons suivez suivent|suivr|suivi||
+vivre|re sur|vis vis vit vivons vivez vivent|vivr|vécu||
+craindre||crains crains craint craignons craignez craignent|craindr|craint||
+plaindre||plains plains plaint plaignons plaignez plaignent|plaindr|plaint||
+contraindre||contrains contrains contraint contraignons contraignez contraignent|contraindr|contraint||
+peindre|re dé|peins peins peint peignons peignez peignent|peindr|peint||
+teindre|dé é at re|teins teins teint teignons teignez teignent|teindr|teint||
+feindre||feins feins feint feignons feignez feignent|feindr|feint||
+ceindre||ceins ceins ceint ceignons ceignez ceignent|ceindr|ceint||
+geindre||geins geins geint geignons geignez geignent|geindr|geint||
+treindre|é as res|treins treins treint treignons treignez treignent|treindr|treint||
+enfreindre||enfreins enfreins enfreint enfreignons enfreignez enfreignent|enfreindr|enfreint||
+joindre|re ad dis con|joins joins joint joignons joignez joignent|joindr|joint||
+résoudre||résous résous résout résolvons résolvez résolvent|résoudr|résolu||
+soudre|dis ab|sous sous sout solvons solvez solvent|soudr|sous||
+coudre|re dé|couds couds coud cousons cousez cousent|coudr|cousu||
+moudre||mouds mouds moud moulons moulez moulent|moudr|moulu||
+conclure||conclus conclus conclut concluons concluez concluent|conclur|conclu||
+exclure||exclus exclus exclut excluons excluez excluent|exclur|exclu||
+inclure||inclus inclus inclut incluons incluez incluent|inclur|inclus||
+vaincre|con|vaincs vaincs vainc vainquons vainquez vainquent|vaincr|vaincu||
+rompre|inter cor|romps romps rompt rompons rompez rompent|rompr|rompu||
+venir|ad con contre de inter par pré pro re rede sou sub sur|viens viens vient venons venez viennent|viendr|venu||
+tenir|abs appar con dé entre main ob re sou|tiens tiens tient tenons tenez tiennent|tiendr|tenu||
+courir|ac con dis en par re se|cours cours court courons courez courent|courr|couru||
+mourir||meurs meurs meurt mourons mourez meurent|mourr|mort||
+partir|re dé|pars pars part partons partez partent|partir|parti||
+sortir|res|sors sors sort sortons sortez sortent|sortir|sorti||
+dormir|en ren|dors dors dort dormons dormez dorment|dormir|dormi||
+servir|des res|sers sers sert servons servez servent|servir|servi||
+sentir|con pres res|sens sens sent sentons sentez sentent|sentir|senti||
+mentir|dé|mens mens ment mentons mentez mentent|mentir|menti||
+repentir||repens repens repent repentons repentez repentent|repentir|repenti||
+vêtir|dé re|vêts vêts vêt vêtons vêtez vêtent|vêtir|vêtu||
+ouvrir|r entr|ouvre ouvres ouvre ouvrons ouvrez ouvrent|ouvrir|ouvert||
+couvrir|dé re|couvre couvres couvre couvrons couvrez couvrent|couvrir|couvert||
+offrir||offre offres offre offrons offrez offrent|offrir|offert||
+souffrir||souffre souffres souffre souffrons souffrez souffrent|souffrir|souffert||
+cueillir|ac re|cueille cueilles cueille cueillons cueillez cueillent|cueiller|cueilli||
+saillir|as tres|saille sailles saille saillons saillez saillent|saillir|sailli||
+faillir||x x x x x x|faillir|failli|x|-
+bouillir||bous bous bout bouillons bouillez bouillent|bouillir|bouilli||
+fuir|en|fuis fuis fuit fuyons fuyez fuient|fuir|fui||
+acquérir||acquiers acquiers acquiert acquérons acquérez acquièrent|acquerr|acquis||
+conquérir||conquiers conquiers conquiert conquérons conquérez conquièrent|conquerr|conquis||
+requérir||requiers requiers requiert requérons requérez requièrent|requerr|requis||
+haïr||hais hais hait haïssons haïssez haïssent|haïr|haï||
+traire|dis ex sous abs|trais trais trait trayons trayez traient|trair|trait||
+envoyer|r|envoie envoies envoie envoyons envoyez envoient|enverr|envoyé||`;
+
+const CJ_ETRE = new Set('aller venir revenir devenir redevenir parvenir survenir intervenir provenir advenir arriver partir repartir sortir ressortir entrer rentrer monter remonter descendre redescendre tomber retomber rester naître renaître mourir décéder retourner passer apparaître réapparaître'.split(' '));
+// -eler / -eter: these take è like acheter; every other one doubles its consonant like appeler / jeter
+const CJ_GRAVE = /^(r?acheter|(re|dé)?celer|ciseler|(dé|con|décon|sur|re)?geler|démanteler|écarteler|marteler|modeler|peler|corseter|crocheter|fileter|fureter|haleter|harceler)$/;
+// être + direct object → avoir
+const CJ_BOTH = { sortir:"j'ai sorti la poubelle", rentrer:"j'ai rentré la voiture", monter:"j'ai monté les valises", remonter:"j'ai remonté les valises", descendre:"j'ai descendu les valises", redescendre:"j'ai redescendu les valises", retourner:"j'ai retourné la carte", passer:"j'ai passé une bonne journée", ressortir:"j'ai ressorti les photos" };
+// Reflexives whose se is "to / for oneself": the participle doesn't agree
+const CJ_NO_AGREE = new Set(['se parler','se plaire','se demander',"s'écrire","s'acheter",'se téléphoner','se mentir','se sourire','se ressembler','se suffire',"s'imaginer",'se rappeler']);
+const CJ_BODY = { 'se laver':'les mains', 'se brosser':'les dents', 'se casser':'le bras', 'se sécher':'les cheveux', 'se couper':'le doigt', 'se brûler':'la main', "s'essuyer":'les mains', 'se raser':'les jambes', 'se maquiller':'les yeux' };
+const CJ_NOTES = {
+  aller:"With y, the tu command keeps its s: vas-y.",
+  asseoir:"Also heard: assois, assoyons, assoirai…",
+  pouvoir:"Je puis exists too, but only in formal French.",
+  falloir:"Only used with il.", pleuvoir:"Only used with il.", neiger:"Only used with il.", 'grêler':"Only used with il.", "s'agir":"In this sense, only used with il: il s'agit de…",
+  faillir:"Almost only used in the passé composé, with an infinitive: j'ai failli tomber.",
+  'résoudre':"No d in the présent: je résous.", haïr:"The ï is sounded: nous haïssons. No ï in je hais, tu hais, il hait.",
+  "s'en aller":"Everyday way to say to leave: je m'en vais.",
+  apparaître:"Also possible with avoir, but être is the usual choice.", réapparaître:"Also possible with avoir, but être is the usual choice.",
+  acquérir:"The futur has a double r: j'acquerrai.", courir:"The futur has a double r: je courrai.", mourir:"The futur has a double r: je mourrai.",
+  devoir:"dû has its circumflex only in the masculine singular: due, dus, dues.",
+  frire:"The other forms aren't used: say faire frire (nous faisons frire).",
+  'se faire':"Before an infinitive, fait never agrees: elle s'est fait couper les cheveux.", 'se rendre':"In se rendre compte, rendu never agrees: elle s'est rendu compte.",
+  accourir:"Also possible with être: je suis accouru(e).",
+};
+const CJ_TENSES = [
+  { id:'present', label:'Présent' }, { id:'passe', label:'Passé composé' }, { id:'imparfait', label:'Imparfait' },
+  { id:'futur', label:'Futur simple' }, { id:'conditional', label:'Conditionnel' }, { id:'subjunctive', label:'Subjonctif' },
+  { id:'futur_proche', label:'Futur proche' }, { id:'pqp', label:'Plus-que-parfait' }, { id:'imperatif', label:'Impératif' },
+];
+const CJ_END = { imparfait:['ais','ais','ait','ions','iez','aient'], futur:['ai','as','a','ons','ez','ont'], subjunctive:['e','es','e','ions','iez','ent'] };
+const CJ_VOWEL = /^[aeiouyàâäéèêëîïôöùûüœæh]/i;
+
+let _cjDB = null;
+function cjDB() {
+  if (_cjDB) return _cjDB;
+  const verbs = new Map(), irr = new Map(), hAsp = new Set();
+  CJ_LIST.split(';').forEach(line => {
+    const k = line.indexOf(':'); let inf = line.slice(0, k), imp = false;
+    if (inf.endsWith('=')) { imp = true; inf = inf.slice(0, -1); }
+    if (inf.endsWith('!')) { inf = inf.slice(0, -1); hAsp.add(inf.replace(/^se /, '')); }
+    verbs.set(inf, { en:line.slice(k + 1), imp, rank:verbs.size });
+  });
+  CJ_IRR.split('\n').forEach(line => {
+    const [base, pre, pres, fut, pp, subj, imper] = line.split('|');
+    const model = pf => ({ present:pres.split(' ').map(f => f === 'x' ? null : pf + f), fut:pf + fut, pp:pf + pp, subj, pf, imper, base });
+    if (!(base === 'dire' && irr.has('dire'))) irr.set(base, model(''));
+    pre.split(' ').filter(Boolean).forEach(pf => irr.set(pf + base, model(pf)));
+  });
+  irr.get('mouvoir').pp = 'mû';
+  return _cjDB = { verbs, irr, hAsp, index:null };
+}
+
+// The five simple tenses, participle and command forms of a bare infinitive. null = no rule for it.
+function cjSimple(v) {
+  const m = cjDB().irr.get(v);
+  if (m) {
+    const P = m.present, nous = P[3] ? P[3].replace(/ons$/, '') : null, ils = P[5] ? P[5].replace(/ent$/, '') : null;
+    const impf = v === 'être' ? 'ét' : v === 'falloir' ? 'fall' : v === 'pleuvoir' ? 'pleuv' : nous;
+    let subj;
+    if (m.subj === 'x') subj = null;
+    else if (/ /.test(m.subj)) subj = m.subj.split(' ').map(f => m.pf + f);
+    else { const [a, b] = m.subj ? m.subj.split(',').map(s => m.pf + s) : [ils, nous]; subj = CJ_END.subjunctive.map((e, i) => (i === 3 || i === 4 ? (b || a) : a) + e); }
+    let imper = null;
+    if (m.imper && m.imper !== '-') imper = m.imper.split(' ').map(f => m.pf + f);
+    else if (!m.imper) imper = [/es$/.test(P[1]) ? P[1].slice(0, -1) : P[1], P[3], P[4]];
+    return { present:P, imparfait:impf ? CJ_END.imparfait.map(e => impf + e) : null, futur:CJ_END.futur.map(e => m.fut + e), conditional:CJ_END.imparfait.map(e => m.fut + e), subjunctive:subj, imperatif:imper, pp:m.pp, kind:'irregular' };
+  }
+  const st = v.slice(0, -2);
+  if (/oir$/.test(v)) return null;
+  if (/ir$/.test(v)) return cjFrom(st, ['is','is','it','issons','issez','issent'], st + 'ir', st + 'i', 'finir');
+  if (/re$/.test(v)) {
+    const P = ['s','s',/d$/.test(st) ? '' : 't','ons','ez','ent'];
+    return cjFrom(st, P, st + 'r', st + 'u', 'vendre');
+  }
+  if (!/er$/.test(v)) return null;
+  // -er: the stem before a silent ending (je, tu, il, ils), and before a / o
+  let mute = st, fut = st + 'er', note = '';
+  const e = st.match(/^(.*)e(c|[bcdfgptv][lr]|[bdfglmnpqrstvz])$/), ac = st.match(/^(.*)é([bcdfghjklmnpqrstvz]|[bcdfgptv][lr]|ch|gn|gu|qu)$/);
+  if (/[ou]y$/.test(st)) { mute = st.slice(0, -1) + 'i'; fut = mute + 'er'; note = 'y becomes i before a silent ending.'; }
+  else if (/ay$/.test(st)) { mute = st.slice(0, -1) + 'i'; fut = mute + 'er'; note = `The y can also stay: je ${st}e, je ${st}erai.`; }
+  else if (ac) { mute = ac[1] + 'è' + ac[2]; note = `é becomes è before a silent ending. In the futur and conditionnel, ${mute}erai is accepted too.`; }
+  else if (e) {
+    if (/^[lt]$/.test(e[2]) && !CJ_GRAVE.test(v)) { mute = st + e[2]; note = `Double ${e[2]} before a silent ending.`; }
+    else { mute = e[1] + 'è' + e[2]; note = 'e becomes è before a silent ending.'; }
+    fut = mute + 'er';
+  }
+  const hard = /g$/.test(st) ? st + 'e' : /c$/.test(st) ? st.slice(0, -1) + 'ç' : st;
+  if (hard !== st) note = (/g$/.test(st) ? 'Keeps an e before a and o: ' : 'c becomes ç before a and o: ') + 'nous ' + hard + 'ons.' + (note ? ' ' + note : '');
+  const present = [mute + 'e', mute + 'es', mute + 'e', hard + 'ons', st + 'ez', mute + 'ent'];
+  return { present, imparfait:CJ_END.imparfait.map((x, i) => (i === 3 || i === 4 ? st : hard) + x), futur:CJ_END.futur.map(x => fut + x), conditional:CJ_END.imparfait.map(x => fut + x),
+    subjunctive:CJ_END.subjunctive.map((x, i) => (i === 3 || i === 4 ? st : mute) + x), imperatif:[mute + 'e', hard + 'ons', st + 'ez'], pp:st + 'é', kind:'-er', note };
+}
+function cjFrom(st, ends, fut, pp, kind) {
+  const P = ends.map(e => st + e), b = P[3].slice(0, -3);
+  return { present:P, imparfait:CJ_END.imparfait.map(e => b + e), futur:CJ_END.futur.map(e => fut + e), conditional:CJ_END.imparfait.map(e => fut + e),
+    subjunctive:CJ_END.subjunctive.map(e => b + e), imperatif:[P[1], P[3], P[4]], pp, kind };
+}
+
+const cjSplitRefl = inf => { const m = String(inf).match(/^(se |s'en |s')(.+)$/); return m ? { refl:true, en:m[1] === "s'en ", bare:m[2] } : { refl:false, en:false, bare:inf }; };
+const cjReflexive = bare => (CJ_VOWEL.test(bare) && !cjDB().hAsp.has(bare) ? "s'" : 'se ') + bare;
+
+// Everything the table shows. `over` = what the AI sent for a verb that isn't on the list.
+function cjVerb(inf, over) {
+  const db = cjDB(), { refl, en:withEn, bare } = cjSplitRefl(inf);
+  const row = db.verbs.get(inf), baseRow = db.verbs.get(bare);
+  if (!row && !baseRow && !over) return null;
+  const f = over?.tenses || cjSimple(bare); if (!f) return null;
+  const hAsp = db.hAsp.has(bare) || !!over?.hAsp;
+  const aux = refl ? 'être' : over ? over.aux : CJ_ETRE.has(bare) ? 'être' : 'avoir';
+  const imp = !!(row ? row.imp : over?.imp) || /^(falloir|pleuvoir)$/.test(bare);
+  const notes = [CJ_NOTES[inf] || (!refl && CJ_NOTES[bare]) || '', f.note || ''].filter(Boolean);
+  if (!refl && CJ_BOTH[bare]) notes.push(`With a direct object it takes avoir: ${CJ_BOTH[bare]}.`);
+  if (CJ_NO_AGREE.has(inf)) notes.push(`The participle never agrees here: elles se sont ${f.pp}.`);
+  if (CJ_BODY[inf]) notes.push(`No agreement when a body part follows: elle s'est ${f.pp} ${CJ_BODY[inf]}.`);
+  if (refl && !row && !over) notes.push('The participle agrees, unless se means “to” or “for” oneself.');
+  return { inf, bare, refl, withEn, hAsp, aux, imp, pp:f.pp, f, notes, en:row ? row.en : over ? over.en : baseRow.en, viaBase:!row && !over, ai:!!over && !over.byRule, kind:f.kind };
+}
+
+// One tense → rows of { p, pre, form }; pre holds que / the pronoun, elided where French elides it.
+function cjRows(v, tid) {
+  const PR = ['je','tu','il/elle','nous','vous','ils/elles'];
+  const vow = s => CJ_VOWEL.test(s) && !(v.hAsp && /^h/i.test(s));
+  const refl = (i, next) => {
+    if (!v.refl) return '';
+    if (v.withEn) return ["m'en ","t'en ","s'en ",'nous en ','vous en ',"s'en "][i];
+    const r = ['me','te','se','nous','vous','se'][i];
+    return i === 3 || i === 4 || !vow(next) ? r + ' ' : r[0] + "'";
+  };
+  const AUX = { 'avoir':{ passe:['ai','as','a','avons','avez','ont'], pqp:['avais','avais','avait','avions','aviez','avaient'] }, 'être':{ passe:['suis','es','est','sommes','êtes','sont'], pqp:['étais','étais','était','étions','étiez','étaient'] } }[v.aux];
+  if (tid === 'imperatif') {
+    if (!v.f.imperatif || v.imp || v.inf === "s'agir") return [];
+    const tail = v.withEn ? ["-t'en",'-nous-en','-vous-en'] : v.refl ? ['-toi','-nous','-vous'] : ['','',''];
+    return v.f.imperatif.map((form, k) => ({ p:[1, 3, 4][k], pre:'', form:form + tail[k] }));
+  }
+  const persons = v.imp ? [2] : [0, 1, 2, 3, 4, 5], subj = tid === 'subjunctive';
+  return persons.map(i => {
+    let body, ref;
+    if (tid === 'passe' || tid === 'pqp') {
+      const a = AUX[tid][i], agree = v.aux === 'être' && !v.imp && !CJ_NO_AGREE.has(v.inf);
+      const ag = !agree ? '' : i < 3 ? '(e)' : i === 4 ? '(e)(s)' : /s$/.test(v.pp) ? '(es)' : '(e)s';
+      ref = refl(i, a); body = a + ' ' + v.pp + ag;
+    } else if (tid === 'futur_proche') {
+      const r = v.refl ? refl(i, v.bare) : '';
+      ref = ''; body = ['vais','vas','va','allons','allez','vont'][i] + ' ' + r + v.bare;
+    } else {
+      const F = v.f[tid]; if (!F || !F[i]) return null;
+      ref = refl(i, F[i]); body = F[i];
+    }
+    const pr = v.imp ? 'il' : PR[i], next = ref + body;
+    let pre = i === 0 && vow(next) ? "j'" : pr + ' ';
+    if (subj) pre = (/^i/.test(pre) ? "qu'" : 'que ') + pre;
+    return { p:i, pre:pre + ref, form:body };
+  }).filter(Boolean);
+}
+
+// ── search: infinitive, any conjugated form, or the English ──────
+const cjPlain = s => String(s || '').toLowerCase().replace(/[’‘`´]/g, "'").replace(/œ/g, 'oe').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\s+/g, ' ').trim();
+const cjSenses = en => cjPlain(en).replace(/\([^)]*\)/g, '').split('/').map(s => s.trim().replace(/^to /, '')).filter(Boolean);
+function cjIndex() {
+  const db = cjDB(); if (db.index) return db.index;
+  const forms = new Map();
+  const add = (f, inf) => { if (!f) return; [f, cjPlain(f)].forEach(k => { let a = forms.get(k); if (!a) forms.set(k, a = []); if (!a.includes(inf)) a.push(inf); }); };
+  db.verbs.forEach((_, inf) => {
+    const s = cjSplitRefl(inf); if (s.refl && db.verbs.has(s.bare)) return;   // "lève" → lever; se lever is offered on its page
+    const f = cjSimple(s.bare); if (!f) return;
+    ['present','imparfait','futur','conditional','subjunctive','imperatif'].forEach(t => (f[t] || []).forEach(x => add(x, inf)));
+    ['','e','s','es'].forEach(e => add(f.pp.replace(/û$/, e ? 'u' : 'û') + e, inf));
+  });
+  return db.index = { forms, list:[...db.verbs].map(([inf, v]) => ({ inf, plain:cjPlain(inf), bare:cjPlain(cjSplitRefl(inf).bare), senses:cjSenses(v.en) })) };
+}
+function cjNear(a, b) { // one letter wrong, missing, extra or swapped
+  if (Math.abs(a.length - b.length) > 1) return false;
+  let i = 0; while (i < a.length && a[i] === b[i]) i++;
+  const x = a.slice(i), y = b.slice(i);
+  return x.slice(1) === y.slice(1) || x.slice(1) === y || x === y.slice(1) || (x[0] === y[1] && x[1] === y[0] && x.slice(2) === y.slice(2));
+}
+// → { exact, hits:[{ inf, why }] }; exact = q is that infinitive, so its table can open while you type
+function cjSearch(raw) {
+  const typed = String(raw || '').toLowerCase().replace(/[’‘`´]/g, "'").replace(/\s+/g, ' ').trim(), q = cjPlain(typed);
+  const out = { q, exact:null, hits:[] }; if (!q) return out;
+  const db = cjDB(), ix = cjIndex(), push = (inf, why) => { if (!out.hits.some(h => h.inf === inf)) out.hits.push({ inf, why }); };
+  const isRefl = /^(se |s')/.test(q);
+  const same = ix.list.filter(v => v.plain === q || (isRefl && v.plain === q.replace(/^s'en /, "s'"))).sort((a, b) => (b.inf === typed) - (a.inf === typed));
+  same.forEach(v => push(v.inf, ''));
+  if (!same.length && isRefl) { // se + any verb on the list
+    const b = ix.list.find(v => v.plain === q.replace(/^(se |s')/, '')); if (b) { const r = cjReflexive(b.inf); push(r, ''); out.exact = r; }
+  }
+  if (same.length) out.exact = same[0].inf;
+  cjAICache()[q] && !out.exact && (push(cjAICache()[q].inf, ''), out.exact = cjAICache()[q].inf);
+  // a conjugated form, with or without its pronoun: "je me suis levé", "qu'ils prennent", "vais"
+  const strip = s => s.replace(/^(que |qu')/, '').replace(/^(je |j'|tu |il |elle |on |nous |vous |ils |elles )/, '').replace(/^(ne |n')/, '').replace(/^(me |m'|te |t'|se |s'|nous |vous )/, '');
+  const mine = /^(que |qu')?(je (ne )?(me |m')|tu (ne )?(te |t')|(il|elle|on|ils|elles) (ne )?(se |s')|nous (ne )?nous |vous (ne )?vous )/.test(typed); // je me lève → se lever
+  const words = strip(typed).split(' ').filter(w => !/^(pas|plus|jamais)$/.test(w)), last = words[words.length - 1] || '';
+  const form = ix.forms.get(last) || ix.forms.get(cjPlain(last)) || [];
+  const isAux = words.length > 1 && !(ix.forms.get(words[0]) || []).some(i => /^(être|avoir|aller)$/.test(i));
+  if (mine) form.forEach(inf => db.verbs.has(cjReflexive(inf)) && push(cjReflexive(inf), `${last} is a form of it`));
+  if (!isAux) form.forEach(inf => push(inf, `${last} is a form of it`));
+  const en = q.replace(/^to /, '');
+  ix.list.filter(v => v.senses.includes(en)).forEach(v => push(v.inf, ''));
+  if (en.length > 1) {
+    ix.list.filter(v => v.bare.startsWith(en) || v.plain.startsWith(en)).slice(0, 8).forEach(v => push(v.inf, ''));
+    if (en.length > 2) ix.list.filter(v => v.senses.some(s => s.startsWith(en))).slice(0, 4).forEach(v => push(v.inf, ''));
+  }
+  if (!out.hits.length && q.length > 3) ix.list.filter(v => cjNear(v.plain, q)).slice(0, 4).forEach(v => push(v.inf, 'did you mean this?'));
+  out.hits = out.hits.slice(0, 8);
+  return out;
+}
+
+// ── a verb that isn't on the list: asked once, then kept on this device ──
+const CJ_AI_KEY = 'fpl_conjuguer_ai_v1', CJ_RECENT_KEY = 'fpl_conjuguer_recent';
+function cjAICache() { try { return JSON.parse(localStorage.getItem(CJ_AI_KEY) || '{}'); } catch { return {}; } }
+function cjRecent() { try { return JSON.parse(localStorage.getItem(CJ_RECENT_KEY) || '[]'); } catch { return []; } }
+function cjRemember(inf) { try { localStorage.setItem(CJ_RECENT_KEY, JSON.stringify([inf, ...cjRecent().filter(x => x !== inf)].slice(0, 12))); } catch {} }
+const cjAIVerb = inf => Object.values(cjAICache()).find(v => v.inf === inf);
+const cjGet = inf => cjVerb(inf) || (cjAIVerb(inf) ? cjVerb(inf, cjAIVerb(inf)) : null);
+function cjAIPrompt(q) {
+  return `An intermediate learner of French typed "${q}" to look up a verb's conjugation. It may be a French infinitive, a conjugated form, a misspelling, or English.
+Find the one French verb they most likely mean. If there isn't one, return {"found":false}.
+Otherwise return ONLY this JSON, in correct standard modern French:
+{"found":true,"infinitive":"with se / s' only if the verb is always pronominal or they typed it that way","translation":"short English, without 'to'","aux":"avoir or être (être for every pronominal verb)","h_aspire":false,"impersonal":false,"pp":"masculine singular past participle","tenses":{"present":[6],"imparfait":[6],"futur":[6],"conditional":[6],"subjunctive":[6]},"imperative":[3]}
+Each tense has exactly 6 strings in the order je, tu, il/elle, nous, vous, ils/elles; imperative has tu, nous, vous. Write only the bare verb form: no subject pronoun, no "que", no me/te/se/nous/vous.
+h_aspire is true only if the infinitive starts with an h aspiré (je hurle, not j'hurle). impersonal is true only for a verb used only with il (neiger).`;
+}
+async function cjAskAI(q) {
+  const j = await trCallAI(cjAIPrompt(q), 1200);
+  if (!j.found || !j.infinitive) return null;
+  const inf = String(j.infinitive).toLowerCase().replace(/[’`]/g, "'").trim();
+  if (cjVerb(inf)) return inf;                              // it's on the list after all (typo, English)
+  const { refl, bare } = cjSplitRefl(inf), six = a => Array.isArray(a) && a.length === 6 && a.every(x => typeof x === 'string');
+  const byRule = /er$/.test(bare) ? cjSimple(bare) : null;  // -er verbs follow the rules, so build those here
+  const t = j.tenses || {};
+  if (!byRule && !['present','imparfait','futur','conditional','subjunctive'].every(k => six(t[k]))) throw new Error('the answer came back incomplete');
+  const tenses = byRule || { ...Object.fromEntries(['present','imparfait','futur','conditional','subjunctive'].map(k => [k, t[k]])), imperatif:Array.isArray(j.imperative) && j.imperative.length === 3 ? j.imperative : null, pp:String(j.pp || ''), kind:'irregular' };
+  const v = { inf, en:String(j.translation || '').replace(/^to /, ''), aux:refl || j.aux === 'être' ? 'être' : 'avoir', hAsp:!!j.h_aspire, imp:!!j.impersonal, byRule:!!byRule, tenses };
+  try { localStorage.setItem(CJ_AI_KEY, JSON.stringify({ ...cjAICache(), [cjPlain(q)]:v, [cjPlain(inf)]:v })); } catch {}
+  return inf;
+}
+
+// ── the pop-up ───────────────────────────────────────────────────
+// miss = { tense, p, yours }: opened from a mistake, so that tense comes first with the row marked.
+let cjState = { q:'', inf:null, miss:null, loading:false, error:'', back:null, pausedAt:0 };
+function cjOpen(inf, miss) {
+  if (!document.getElementById('cjModal')) cjMount();
+  const typing = document.activeElement;
+  cjState = { q:'', inf:inf && cjGet(inf) ? inf : null, miss:miss || null, loading:false, error:'', back:typing && typing !== document.body ? typing.id : null, pausedAt:rtTimer ? Date.now() : 0 };
+  if (inf && !cjState.inf) cjState.q = inf;
+  document.getElementById('cjModal').style.display = 'flex';
+  const i = document.getElementById('cjInput'); i.value = cjState.q;
+  cjPaint();
+  if (!cjState.inf) i.focus();          // from a mistake, leave the phone's keyboard down
+}
+function cjClose() {
+  const m = document.getElementById('cjModal'); if (!m || m.style.display === 'none') return;
+  m.style.display = 'none';
+  if (cjState.pausedAt) { rtState.timerEnd += Date.now() - cjState.pausedAt; cjState.pausedAt = 0; }
+  // back to the drill, exactly where it was: Enter still goes to the next question
+  const to = ['irrNext','rtPPNext','rtInput','vmQuizInput'].map(id => document.getElementById(id)).find(Boolean) || (cjState.back && document.getElementById(cjState.back));
+  if (to) to.focus();
+}
+function cjType(v) { cjState.q = v; cjState.error = ''; cjState.miss = null; const r = cjSearch(v); cjState.inf = r.exact; cjPaint(); }
+function cjShow(inf) {
+  cjState.inf = inf; cjState.q = ''; cjState.miss = null; cjState.error = '';
+  const i = document.getElementById('cjInput'); i.value = ''; i.blur(); cjPaint();
+}
+function cjEnter() {
+  const r = cjSearch(cjState.q); if (!r.q) return;
+  const looksInf = /(er|ir|re|oir)$/.test(r.q) && !r.hits.some(h => cjPlain(h.inf) === r.q || / is a form of it$/.test(h.why)) && !cjIndex().list.some(v => v.senses.includes(r.q.replace(/^to /, '')));
+  if (r.exact) return cjShow(r.exact);
+  if (r.hits.length && !looksInf && r.hits[0].why !== 'did you mean this?') return cjShow(r.hits[0].inf);
+  cjLookupAI();
+}
+async function cjLookupAI() {
+  const q = cjState.q.trim(); if (!q || cjState.loading) return;
+  cjState.loading = true; cjState.error = ''; document.getElementById('cjInput').blur(); cjPaint();
+  let inf = null, error = '';
+  try { inf = await cjAskAI(q); if (!inf) error = `No French verb found for “${q}”.`; }
+  catch (e) { error = `Couldn't look that up: ${e.message || e}`; }
+  cjState.loading = false;
+  if (cjState.q.trim() !== q) return cjPaint();   // you've moved on to another verb
+  if (inf) cjShow(inf); else { cjState.error = error; cjPaint(); }
+}
+
+function cjTableHTML(v, miss) {
+  const E = trEsc, tenses = CJ_TENSES.map(t => ({ ...t, rows:cjRows(v, t.id) })).filter(t => t.rows.length);
+  if (miss) tenses.sort((a, b) => (b.id === miss.tense) - (a.id === miss.tense));
+  return `<div class="cj-grid">${tenses.map(t => {
+    const hit = miss && t.id === miss.tense, long = /^(passe|pqp|futur_proche)$/.test(t.id);
+    return `<div class="cj-block${hit ? ' hit' : ''}${long ? ' long' : ''}"><div class="cj-tense">${t.label}${hit ? ' ← missed' : ''}</div>${t.rows.map(r =>
+      `<div class="cj-row${hit && r.p === miss.p ? ' on' : ''}"><span class="cj-pre">${E(r.pre)}</span><span class="cj-form">${E(r.form)}</span></div>`).join('')}</div>`;
+  }).join('')}</div>`;
+}
+function cjVerbHTML(inf, miss) {
+  const E = trEsc, v = cjGet(inf); if (!v) return '';
+  const twin = v.refl ? (cjDB().verbs.has(v.bare) ? v.bare : '') : cjDB().verbs.has(cjReflexive(v.bare)) ? cjReflexive(v.bare) : '';
+  return `<div class="cj-head"><span class="cj-inf">${E(v.inf)}</span><span class="cj-en">${v.viaBase ? `se + ${E(v.bare)} (to ${E(v.en)})` : 'to ' + E(v.en)}</span></div>
+    <div class="cj-sub">participe passé <b>${E(v.pp)}</b> · with <b>${v.aux}</b>${twin ? ` <button class="cj-chip" data-inf="${E(twin)}" onclick="cjShow(this.dataset.inf)">${E(twin)} →</button>` : ''}</div>
+    ${miss?.yours ? `<div class="cj-sub">You wrote <s style="color:var(--coral)">${E(miss.yours)}</s></div>` : ''}
+    ${v.notes.map(n => `<div class="cj-note">${E(n)}</div>`).join('')}
+    ${v.ai ? `<div class="cj-note">This verb isn't on the app's list, so the AI wrote this table. Check it before you learn it.</div>` : ''}
+    ${cjTableHTML(v, miss)}`;
+}
+function cjPaint() {
+  const E = trEsc, b = document.getElementById('cjBody'); if (!b) return;
+  const chip = (inf, why) => { const v = cjGet(inf); return `<button class="cj-hit" data-inf="${E(inf)}" onclick="cjShow(this.dataset.inf)"><i>${E(inf)}</i><span>${E(why || (v ? (v.viaBase ? 'se + ' + v.bare : 'to ' + v.en) : ''))}</span></button>`; };
+  let html = '';
+  if (cjState.loading) html = `<div class="cj-wait">⟳ Looking up “${E(cjState.q.trim())}”…</div>`;
+  else {
+    const r = cjSearch(cjState.q);
+    if (cjState.error) html += `<div class="cj-err">${E(cjState.error)}</div>`;
+    const others = r.hits.filter(h => h.inf !== cjState.inf);
+    if (r.q) html += `<div class="cj-hits${cjState.inf ? ' few' : ''}">${(cjState.inf ? others.slice(0, 4) : others).map(h => chip(h.inf, h.why)).join('')}</div>`;
+    if (r.q && !cjState.inf) html += `<button class="btn" style="width:100%;font-size:13px;padding:11px;margin-top:4px" onclick="cjLookupAI()">Not here? Ask the AI for “${E(cjState.q.trim())}”</button>`;
+    if (cjState.inf) { html += cjVerbHTML(cjState.inf, cjState.miss); cjRemember(cjState.inf); }
+    else if (!r.q) {
+      const rec = cjRecent().filter(cjGet);
+      html += `<div class="cj-cap">${rec.length ? 'Recent' : 'Try'}</div><div class="cj-hits">${(rec.length ? rec : ['être','avoir','aller','faire','prendre','venir','se lever']).map(i => chip(i)).join('')}</div>`;
+    }
+  }
+  b.innerHTML = html;
+  if (cjState.inf) b.scrollTop = 0;
+}
+
+// The button a drill shows under a wrong answer.
+function cjMissBtn(inf, tense, p, yours) {
+  if (!cjGet(inf)) return '';
+  return `<button class="btn cj-miss" data-inf="${trEsc(inf)}" data-tense="${tense || ''}" data-p="${p ?? ''}" data-yours="${trEsc(yours || '')}" onclick="cjFromMiss(this)">📖 See all of <i>${trEsc(inf)}</i></button>`;
+}
+// The same, for a row in a list of missed answers.
+const cjMissAttrs = m => m.inf && cjGet(m.inf) ? `class="cj-tap" role="button" title="See the whole verb" data-inf="${trEsc(m.inf)}" data-tense="${m.tense || ''}" data-p="${m.p ?? ''}" data-yours="${trEsc(m.yours || '')}" onclick="cjFromMiss(this)"` : '';
+function cjFromMiss(el) {
+  const d = el.dataset;
+  cjOpen(d.inf, d.tense ? { tense:d.tense, p:d.p === '' ? null : +d.p, yours:d.yours } : null);
+}
+
+function cjMount() {
+  const m = document.createElement('div'); m.id = 'cjModal'; m.style.display = 'none';
+  m.onclick = e => { if (e.target === m) cjClose(); };
+  m.innerHTML = `<div class="cj-sheet" role="dialog" aria-label="Conjuguer">
+    <div class="cj-bar"><input id="cjInput" type="text" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="search" placeholder="prendre · je vais · to see…"
+      oninput="cjType(this.value)" onkeydown="if(event.key==='Enter'){event.preventDefault();cjEnter()}"><button class="btn" aria-label="Close" onclick="cjClose()">✕</button></div>
+    <div id="cjBody"></div></div>`;
+  document.body.appendChild(m);
+  document.addEventListener('keydown', e => { if (e.key === 'Escape') cjClose(); });
+}
+// Floating button above 🔍: type a verb from anywhere in the app.
+(function cjMountFab() {
+  const css = document.createElement('style');
+  css.textContent = `#cjFab{position:fixed;right:21px;bottom:90px;z-index:150;width:48px;height:48px;border-radius:50%;border:1px solid var(--border2);background:var(--coral);color:#0c0e14;
+      font:italic 700 15px 'Playfair Display',serif;line-height:1;cursor:pointer;box-shadow:0 6px 20px rgba(0,0,0,.45);display:flex;align-items:center;justify-content:center}
+    #cjFab:active{transform:scale(.94)}
+    #cjModal{position:fixed;inset:0;z-index:1001;background:rgba(0,0,0,.75);align-items:flex-start;justify-content:center;padding:6vh 16px 16px}
+    .cj-sheet{background:var(--surface);border:1px solid var(--border2);border-radius:16px;width:100%;max-width:760px;max-height:86vh;display:flex;flex-direction:column;overflow:hidden}
+    .cj-bar{display:flex;gap:8px;padding:12px 14px;border-bottom:1px solid var(--border);flex-shrink:0}
+    #cjInput{flex:1;min-width:0;background:var(--surface2);border:1px solid var(--border2);border-radius:var(--radius-sm);color:var(--text);font:17px Inter,sans-serif;padding:11px 14px;outline:none}
+    #cjInput:focus{border-color:var(--coral)}
+    #cjBody{overflow-y:auto;overscroll-behavior:contain;padding:14px 16px 20px;flex:1}
+    .cj-hits{display:flex;flex-direction:column;gap:6px;margin-bottom:8px}.cj-hits.few{flex-direction:row;flex-wrap:wrap}
+    .cj-hit{display:flex;align-items:baseline;gap:10px;text-align:left;background:var(--surface2);border:1px solid var(--border);border-radius:var(--radius-sm);padding:10px 14px;cursor:pointer;color:var(--text);font-family:Inter,sans-serif}
+    .cj-hit i{font:italic 17px 'Playfair Display',serif}.cj-hit span{font-size:12px;color:var(--text3)}
+    .cj-hits.few .cj-hit{padding:5px 12px}.cj-hits.few .cj-hit i{font-size:14px}.cj-hits.few .cj-hit span{display:none}
+    .cj-cap{font-size:11px;color:var(--text3);letter-spacing:.06em;text-transform:uppercase;margin-bottom:8px}
+    .cj-head{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap}.cj-inf{font:italic 26px 'Playfair Display',serif;color:var(--text)}.cj-en{font-size:14px;color:var(--text2)}
+    .cj-sub{font-size:12px;color:var(--text2);margin-top:5px}
+    .cj-chip{background:none;border:1px solid var(--border2);border-radius:14px;color:var(--blue);font:12px Inter,sans-serif;padding:4px 10px;margin-left:6px;cursor:pointer}
+    .cj-note{font-size:12px;color:var(--amber);margin-top:6px;line-height:1.45}
+    .cj-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-top:14px}
+    .cj-block{background:var(--surface2);border:1px solid var(--border);border-radius:var(--radius-sm);padding:9px 12px;min-width:0}
+    .cj-block.hit{border-color:var(--coral);grid-column:1/-1}
+    .cj-tense{font-size:10px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--blue);margin-bottom:4px}.cj-block.hit .cj-tense{color:var(--coral)}
+    .cj-row{padding:3px 0;font-size:14px;line-height:1.4;overflow-wrap:anywhere}.cj-row + .cj-row{border-top:1px solid var(--border)}
+    .cj-row.on{background:var(--coral-dim);border-radius:4px;margin:0 -6px;padding:3px 6px}
+    .cj-pre{color:var(--text3);white-space:pre-wrap}.cj-form{font:italic 15px 'Playfair Display',serif;color:var(--green)}
+    .cj-wait{text-align:center;padding:2rem;color:var(--purple);font-size:14px}
+    .cj-err{padding:10px 14px;border:1px solid var(--coral);background:var(--coral-dim);border-radius:var(--radius-sm);color:var(--coral);font-size:13px;margin-bottom:10px}
+    .btn.cj-miss{font-size:13px;padding:8px 14px;margin-top:10px;color:var(--blue);border-color:var(--blue)}
+    .cj-tap{cursor:pointer}
+    @media (max-width:640px){
+      #cjFab{right:17px;bottom:calc(136px + env(safe-area-inset-bottom))}
+      #cjModal{padding:0}.cj-sheet{height:100%;max-height:none;border:none;border-radius:0}
+      .cj-bar{padding-top:calc(12px + env(safe-area-inset-top))}#cjBody{padding-bottom:calc(20px + env(safe-area-inset-bottom))}
+      .cj-grid{grid-template-columns:1fr 1fr;gap:8px}.cj-block{padding:8px 10px}.cj-block.long{grid-column:1/-1}.cj-row{font-size:13px}
+    }`;
+  document.head.appendChild(css);
+  const b = document.createElement('button');
+  b.id = 'cjFab'; b.type = 'button'; b.title = 'Conjuguer: look up a verb'; b.setAttribute('aria-label', b.title); b.textContent = 'je·tu'; b.onclick = () => cjOpen();
+  document.body.appendChild(b);
 })();
 </script>
 
