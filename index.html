@@ -2001,7 +2001,7 @@ function tbShuffle() {
 function tbReveal() {
   const w = tbWords()[vocabState.tb.idx]; if (!w) return;
   vocabState.tb.revealed = true; renderContent();
-  if (w.french) setTimeout(() => speakFrench(w.french), 250);
+  if (w.french) speakCard(w.french);
 }
 function tbMove(step) {
   const n = tbWords().length; if (!n) return;
@@ -2297,7 +2297,7 @@ function renderThemeBrowse() {
             ${w.exampleEn ? `<div style="font-size:11px;color:var(--text3);margin-top:1px">${w.exampleEn}</div>` : ''}
             ${w.note && w.group ? `<div style="font-size:11px;color:var(--amber);margin-top:3px">${w.note}</div>` : ''}
           </div>
-          <button class="btn" style="font-size:12px;padding:3px 8px" data-speak="${tbEsc(w.french)}" onclick="speakFrench(this.dataset.speak)">🔊</button>
+          <button class="btn" style="font-size:12px;padding:3px 8px" data-speak="${tbEsc(w.french)}" onclick="speakFrenchHQ(this.dataset.speak,this)">🔊</button>
           <button class="btn" title="${k[w.id] ? 'Known — tap to unmark' : 'Mark as known'}" style="font-size:12px;padding:3px 8px;${k[w.id] ? 'color:var(--green);border-color:var(--green)' : 'color:var(--text3)'}" onclick="tbToggleKnown('${tbEsc(w.id)}')">✓</button>
           ${vRemoveBtn(w.id, true)}
         </div>`).join('')}
@@ -2328,11 +2328,12 @@ function renderThemeBrowse() {
     </div>
     <div class="btn-row">
       <button class="btn" onclick="tbMove(-1)">← Préc.</button>
-      <button class="btn" data-speak="${tbEsc(w.french)}" onclick="event.stopPropagation();speakFrench(this.dataset.speak)">🔊</button>
+      <button id="cardHear" class="btn" data-speak="${tbEsc(w.french)}" onclick="event.stopPropagation();speakCard(this.dataset.speak)">🔊</button>
       ${rev ? `<button class="btn btn-hard" onclick="tbMark(false)">Encore</button>
       <button class="btn btn-good" onclick="tbMark(true)">Je sais ✓</button>`
       : `<button class="btn" onclick="tbMove(1)">Suiv. →</button>`}
     </div>
+    ${cardVoiceNoteHTML(w.french)}
     <div style="text-align:center;margin-top:8px">${vRemoveBtn(w.id)}</div>
     ${rev ? vxHTML(w) + vwAskHTML(w) : ''}
   </div>`;
@@ -2473,7 +2474,7 @@ function renderVocabHTML() {
       </div>` : ''}
     </div>
     ${rev ? `<div class="btn-row">
-      <button class="btn" data-speak="${card.french}" onclick="event.stopPropagation();speakFrench(this.dataset.speak)">🔊 Hear it</button>
+      <button id="cardHear" class="btn" data-speak="${tbEsc(card.french)}" onclick="event.stopPropagation();speakCard(this.dataset.speak)">🔊 Hear it</button>
       <button class="btn btn-hard" onclick="rateVocab2(1)">Again</button>
       <button class="btn btn-ok" onclick="rateVocab2(2)">Hard</button>
       <button class="btn" onclick="rateVocab2(3)">Good</button>
@@ -2484,8 +2485,9 @@ function renderVocabHTML() {
     </div>
     ${vxHTML(card)}
     ${vwAskHTML(card)}` : flip ? '' : `<div class="btn-row" style="justify-content:center;margin-top:0">
-      <button class="btn" data-speak="${card.french}" onclick="event.stopPropagation();speakFrench(this.dataset.speak)">🔊 Hear it</button>
+      <button id="cardHear" class="btn" data-speak="${tbEsc(card.french)}" onclick="event.stopPropagation();speakCard(this.dataset.speak)">🔊 Hear it</button>
     </div>`}
+    ${cardVoiceNoteHTML(card.french)}
     <div style="text-align:center;margin-top:8px">${vRemoveBtn(card.id)}</div>
     <div style="margin-top:1.5rem">${personal ? mxListHTML() : renderVocabList(stats)}</div>
   </div>`;
@@ -2926,7 +2928,7 @@ function renderVocabList(stats) {
     const s = srsData[w.id];
     const dot = !s ? '⚪' : s.due <= now ? '🔴' : s.interval >= 7 ? '🟢' : '🟡';
     return `<div class="vocab-row">
-      <span class="vocab-french" data-speak="${w.french}" onclick="speakFrench(this.dataset.speak)" style="cursor:pointer" title="Click to hear">${genderWordHTML(w, 'sm')}</span>
+      <span class="vocab-french" data-speak="${tbEsc(w.french)}" onclick="speakFrenchHQ(this.dataset.speak)" style="cursor:pointer" title="Click to hear">${genderWordHTML(w, 'sm')}</span>
       <span class="vocab-english">${w.english}</span>
       <span style="font-size:10px;color:var(--text3);padding:1px 5px;border:1px solid var(--border);border-radius:4px">${w.type||''}</span>
       <span style="font-size:11px">${dot}</span>
@@ -2957,7 +2959,7 @@ function renderVocabList(stats) {
       <button class="btn" style="font-size:11px;padding:5px 12px" onclick="myWordsAddManual()">+ Add</button>
     </div>
     ${myWordList.map((w,i) => `<div style="display:flex;align-items:baseline;gap:10px;padding:8px 16px;border-bottom:1px solid var(--border);font-size:13px">
-      <span style="color:var(--text);min-width:120px;cursor:pointer" data-speak="${w.french}" onclick="speakFrench(this.dataset.speak)">${genderWordHTML(w, 'sm')}</span>
+      <span style="color:var(--text);min-width:120px;cursor:pointer" data-speak="${tbEsc(w.french)}" onclick="speakFrenchHQ(this.dataset.speak)">${genderWordHTML(w, 'sm')}</span>
       <span style="color:var(--text2);flex:1;font-size:12px">${w.english||'—'}</span>
       <span style="font-size:10px;color:var(--text3)">${w.source}</span>
       <button onclick="myWordsDelete(${i})" style="font-size:11px;color:var(--text3);background:none;border:none;cursor:pointer;padding:0 4px">✕</button>
@@ -3026,7 +3028,7 @@ function revealVocab() {
   renderContent();
   const deck = getVocabDeck(vocabState.theme);
   const card = vocabCurrentCard(deck);
-  if (card?.french) setTimeout(() => speakFrench(card.french), 300);
+  if (card?.french) speakCard(card.french);
 }
 
 function startVocabTimer() {
@@ -3171,6 +3173,20 @@ const _hqCache = new Map();
 const _hqAudio = new Audio();
 _hqAudio.setAttribute('playsinline', '');
 const _HQ_SILENT = 'data:audio/wav;base64,UklGRkQDAABXQVZFZm10IBAAAAABAAEAQB8AAIA+AAACABAAZGF0YSADAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA==';
+// Ask iPhone for "playback" sound, which plays even when the phone is on silent.
+// Safari refuses the microphone in that mode, so recordings switch back to "auto" first.
+let _micStream = null;
+function audioPlaybackMode() {
+  if (!navigator.audioSession || _micStream?.getTracks().some(t => t.readyState === 'live')) return;
+  try { navigator.audioSession.type = 'playback'; } catch {}
+}
+if (navigator.mediaDevices?.getUserMedia) {
+  const openMic = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
+  navigator.mediaDevices.getUserMedia = async opts => {
+    try { if (navigator.audioSession) navigator.audioSession.type = 'auto'; } catch {}
+    return _micStream = await openMic(opts);
+  };
+}
 let _hqUnlocked = false, _ttsPrimed = false;
 function hqUnlockAudio() {
   if (!_hqUnlocked) {
@@ -3183,31 +3199,57 @@ function hqUnlockAudio() {
 }
 document.addEventListener('touchend', hqUnlockAudio, { capture:true, passive:true });
 document.addEventListener('click', hqUnlockAudio, { capture:true });
-async function speakFrenchHQ(text, btn) {
+let _hqSeq = 0;
+// stillWanted: optional check made once the voice arrives, to drop it if the user has moved on.
+// onFallback: optional, told why when the phone's own voice had to be used instead.
+async function speakFrenchHQ(text, btn, stillWanted, onFallback) {
   if (!text) return;
+  const seq = ++_hqSeq;   // a newer request replaces this one, so two voices never overlap
+  audioPlaybackMode();
   hqUnlockAudio();
   window.speechSynthesis.cancel();
-  try { _hqAudio.pause(); } catch {}
-  const label = btn ? btn.textContent : '';
+  try { _hqAudio.pause(); if (!ec.busy) ecAudio.pause(); } catch {}   // Écouter loops, so don't talk over it
+  if (btn && btn._hqLabel === undefined) btn._hqLabel = btn.textContent;
   try {
     let url = _hqCache.get(text);
     if (!url) {
       if (btn) btn.textContent = '⟳';
-      const res = await fetch('/.netlify/functions/tts', { method:'POST', headers:{ 'Content-Type':'application/json' }, body: JSON.stringify({ text }) });
+      const res = await fetch('/.netlify/functions/tts', { method:'POST', headers:{ 'Content-Type':'application/json' }, body: JSON.stringify({ text }), signal: AbortSignal.timeout?.(12000) });
       const d = await res.json();
       if (!res.ok || d.error) throw new Error(d.error?.message || 'HTTP ' + res.status);
       url = 'data:' + (d.mime || 'audio/mpeg') + ';base64,' + d.audio;
       _hqCache.set(text, url);
     }
+    if (seq !== _hqSeq || (stillWanted && !stillWanted())) return;
     _hqAudio.src = url;
     _hqAudio.currentTime = 0;
-    await _hqAudio.play();
+    await Promise.race([_hqAudio.play(), new Promise((_, no) => setTimeout(() => no(new Error('the player didn’t start')), 4000))]);
   } catch (e) {
+    if (seq !== _hqSeq || (stillWanted && !stillWanted())) return;
     console.log('HQ voice unavailable, using browser voice:', e.message || e);
     speakFrench(text);
+    if (onFallback) onFallback(e.message || String(e));
   } finally {
-    if (btn) btn.textContent = label;
+    if (btn) btn.textContent = btn._hqLabel;
   }
+}
+// The word on the current vocab card. Uses the recorded voice because iPhone mutes the
+// browser voice when the silent switch is on. Dropped if the card changes while it loads.
+function speakCard(text) {
+  const btn = document.getElementById('cardHear');
+  // Compare the word, not the button: a sync can redraw the same card while the voice loads.
+  const showing = () => document.getElementById('cardHear')?.dataset.speak === text;
+  cardVoiceNote = null; cardVoiceNoteRefresh();
+  return speakFrenchHQ(text, btn, showing, why => { cardVoiceNote = { text, why }; cardVoiceNoteRefresh(); });
+}
+let cardVoiceNote = null;   // set when the phone's own voice was used for this word
+function cardVoiceNoteHTML(text) {
+  const why = cardVoiceNote && cardVoiceNote.text === text ? cardVoiceNote.why : '';
+  return `<div id="cardHearNote" style="font-size:11px;color:var(--amber);text-align:center;${why ? 'margin-top:8px' : ''}">${why ? `Using the phone’s own voice, which silent mode mutes (${tbEsc(why)})` : ''}</div>`;
+}
+function cardVoiceNoteRefresh() {
+  const el = document.getElementById('cardHearNote'), b = document.getElementById('cardHear');
+  if (el && b) el.outerHTML = cardVoiceNoteHTML(b.dataset.speak);
 }
 window.speechSynthesis.onvoiceschanged = () => window.speechSynthesis.getVoices();
 window.speechSynthesis.getVoices();
@@ -10238,7 +10280,7 @@ async function ecToggle() {
   }
 }
 async function ecPlay() {
-  try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch {}
+  audioPlaybackMode();
   try { _hqAudio.pause(); window.speechSynthesis.cancel(); } catch {}
   ecAudio.loop = !ecStore().once;
   ecMediaSession();
