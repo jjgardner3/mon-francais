@@ -2001,7 +2001,7 @@ function tbShuffle() {
 function tbReveal() {
   const w = tbWords()[vocabState.tb.idx]; if (!w) return;
   vocabState.tb.revealed = true; renderContent();
-  if (w.french) setTimeout(() => speakCard(w.french), 250);
+  if (w.french) speakCard(w.french);
 }
 function tbMove(step) {
   const n = tbWords().length; if (!n) return;
@@ -3026,7 +3026,7 @@ function revealVocab() {
   renderContent();
   const deck = getVocabDeck(vocabState.theme);
   const card = vocabCurrentCard(deck);
-  if (card?.french) setTimeout(() => speakCard(card.french), 300);
+  if (card?.french) speakCard(card.french);
 }
 
 function startVocabTimer() {
@@ -3171,6 +3171,20 @@ const _hqCache = new Map();
 const _hqAudio = new Audio();
 _hqAudio.setAttribute('playsinline', '');
 const _HQ_SILENT = 'data:audio/wav;base64,UklGRkQDAABXQVZFZm10IBAAAAABAAEAQB8AAIA+AAACABAAZGF0YSADAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA==';
+// Ask iPhone for "playback" sound, which plays even when the phone is on silent.
+// Safari refuses the microphone in that mode, so recordings switch back to "auto" first.
+let _micStream = null;
+function audioPlaybackMode() {
+  if (!navigator.audioSession || _micStream?.getTracks().some(t => t.readyState === 'live')) return;
+  try { navigator.audioSession.type = 'playback'; } catch {}
+}
+if (navigator.mediaDevices?.getUserMedia) {
+  const openMic = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
+  navigator.mediaDevices.getUserMedia = async opts => {
+    try { if (navigator.audioSession) navigator.audioSession.type = 'auto'; } catch {}
+    return _micStream = await openMic(opts);
+  };
+}
 let _hqUnlocked = false, _ttsPrimed = false;
 function hqUnlockAudio() {
   if (!_hqUnlocked) {
@@ -3185,9 +3199,11 @@ document.addEventListener('touchend', hqUnlockAudio, { capture:true, passive:tru
 document.addEventListener('click', hqUnlockAudio, { capture:true });
 let _hqSeq = 0;
 // stillWanted: optional check made once the voice arrives, to drop it if the user has moved on.
-async function speakFrenchHQ(text, btn, stillWanted) {
+// onFallback: optional, told why when the phone's own voice had to be used instead.
+async function speakFrenchHQ(text, btn, stillWanted, onFallback) {
   if (!text) return;
   const seq = ++_hqSeq;   // a newer request replaces this one, so two voices never overlap
+  audioPlaybackMode();
   hqUnlockAudio();
   window.speechSynthesis.cancel();
   try { _hqAudio.pause(); } catch {}
@@ -3210,6 +3226,7 @@ async function speakFrenchHQ(text, btn, stillWanted) {
     if (seq !== _hqSeq || (stillWanted && !stillWanted())) return;
     console.log('HQ voice unavailable, using browser voice:', e.message || e);
     speakFrench(text);
+    if (onFallback) onFallback(e.message || String(e));
   } finally {
     if (btn) btn.textContent = btn._hqLabel;
   }
@@ -3218,7 +3235,9 @@ async function speakFrenchHQ(text, btn, stillWanted) {
 // browser voice when the silent switch is on. Dropped if the card changes while it loads.
 function speakCard(text) {
   const btn = document.getElementById('cardHear');
-  return speakFrenchHQ(text, btn, () => !btn || btn.isConnected);
+  document.getElementById('cardHearNote')?.remove();
+  return speakFrenchHQ(text, btn, () => !btn || btn.isConnected, why => btn?.parentElement?.insertAdjacentHTML('afterend',
+    `<div id="cardHearNote" style="font-size:11px;color:var(--amber);text-align:center;margin-top:8px">Using the phone’s own voice, which silent mode mutes (${tbEsc(why)})</div>`));
 }
 window.speechSynthesis.onvoiceschanged = () => window.speechSynthesis.getVoices();
 window.speechSynthesis.getVoices();
@@ -10249,7 +10268,7 @@ async function ecToggle() {
   }
 }
 async function ecPlay() {
-  try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch {}
+  audioPlaybackMode();
   try { _hqAudio.pause(); window.speechSynthesis.cancel(); } catch {}
   ecAudio.loop = !ecStore().once;
   ecMediaSession();
