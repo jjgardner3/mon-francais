@@ -11183,7 +11183,7 @@ function cjTableHTML(v, miss) {
   const E = trEsc, tenses = CJ_TENSES.map(t => ({ ...t, rows:cjRows(v, t.id) })).filter(t => t.rows.length);
   if (miss) tenses.sort((a, b) => (b.id === miss.tense) - (a.id === miss.tense));
   return `<div class="cj-grid">${tenses.map(t => {
-    const hit = miss && t.id === miss.tense, long = /^(passe|pqp|futur_proche)$/.test(t.id);
+    const hit = miss && t.id === miss.tense, long = t.rows.some(r => (r.pre + r.form).length > 24);   // too wide for half a phone
     return `<div class="cj-block${hit ? ' hit' : ''}${long ? ' long' : ''}"><div class="cj-tense">${t.label}${hit ? ' ← missed' : ''}</div>${t.rows.map(r =>
       `<div class="cj-row${hit && r.p === miss.p ? ' on' : ''}"><span class="cj-pre">${E(r.pre)}</span><span class="cj-form">${E(r.form)}</span></div>`).join('')}</div>`;
   }).join('')}</div>`;
@@ -11207,7 +11207,7 @@ function cjPaint() {
     const r = cjSearch(cjState.q);
     if (cjState.error) html += `<div class="cj-err">${E(cjState.error)}</div>`;
     const others = r.hits.filter(h => h.inf !== cjState.inf);
-    if (r.q) html += `<div class="cj-hits${cjState.inf ? ' few' : ''}">${(cjState.inf ? others.slice(0, 4) : others).map(h => chip(h.inf, h.why)).join('')}</div>`;
+    if (others.length) html += `<div class="cj-hits${cjState.inf ? ' few' : ''}">${(cjState.inf ? others.slice(0, 4) : others).map(h => chip(h.inf, h.why)).join('')}</div>`;
     if (r.q && !cjState.inf) html += `<button class="btn" style="width:100%;font-size:13px;padding:11px;margin-top:4px" onclick="cjLookupAI()">Not here? Ask the AI for “${E(cjState.q.trim())}”</button>`;
     if (cjState.inf) { html += cjVerbHTML(cjState.inf, cjState.miss); cjRemember(cjState.inf); }
     else if (!r.q) {
@@ -11262,7 +11262,7 @@ function cjMount() {
     .cj-sub{font-size:12px;color:var(--text2);margin-top:5px}
     .cj-chip{background:none;border:1px solid var(--border2);border-radius:14px;color:var(--blue);font:12px Inter,sans-serif;padding:4px 10px;margin-left:6px;cursor:pointer}
     .cj-note{font-size:12px;color:var(--amber);margin-top:6px;line-height:1.45}
-    .cj-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-top:14px}
+    .cj-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-top:14px;grid-auto-flow:dense}
     .cj-block{background:var(--surface2);border:1px solid var(--border);border-radius:var(--radius-sm);padding:9px 12px;min-width:0}
     .cj-block.hit{border-color:var(--coral);grid-column:1/-1}
     .cj-tense{font-size:10px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--blue);margin-bottom:4px}.cj-block.hit .cj-tense{color:var(--coral)}
