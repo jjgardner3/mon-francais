@@ -8663,6 +8663,7 @@ function parlerSaveReview(R) {
   const keys = ['at','title','prompt','passage','transcript','corrections','stuck','good','right','focus','overall','recId','secs','corrected','outline','retakes'];
   const o = {}; keys.forEach(k => { if (R[k] !== undefined) o[k] = R[k]; });
   o.at = o.at || Date.now(); R.at = o.at; o.updatedAt = Date.now();
+  if (parlerPdf?.at === o.at) parlerPdf = null; // a PDF made before this save is out of date
   state._parler_reviews = parlerTrimReviews([o, ...(state._parler_reviews || []).filter(x => x.at !== o.at)]);
   saveState(state);
 }
@@ -9413,6 +9414,216 @@ function parlerSummaryHTML(R, t) {
     </div>`;
 }
 
+// ══ Parler: export a review to PDF ══════════════════════════════════
+// One talk with every take: the notes on how it went, each correction, and the
+// corrected transcript. Pages are 3:4 so one fills a tablet screen. The PDF
+// library and fonts sit in /vendor and load the first time they're needed.
+let parlerPdf = null; // { at, busy, file, err } for the review on screen
+let _pdfKit = null;
+function parlerPdfKit() {
+  if (!_pdfKit) _pdfKit = (async () => {
+    if (!window.jspdf) await new Promise((res, rej) => {
+      const s = document.createElement('script');
+      s.src = 'vendor/jspdf.umd.min.js'; s.onload = res; s.onerror = () => rej(new Error('check your connection'));
+      document.head.appendChild(s);
+    });
+    const fonts = await Promise.all([['regular', 'normal'], ['semibold', 'bold'], ['italic', 'italic']].map(async ([f, style]) => {
+      const r = await fetch(`vendor/inter-${f}.ttf`);
+      if (!r.ok) throw new Error('check your connection');
+      let bin = ''; new Uint8Array(await r.arrayBuffer()).forEach(b => { bin += String.fromCharCode(b); });
+      return { style, b64: btoa(bin) };
+    }));
+    return { jsPDF: window.jspdf.jsPDF, fonts };
+  })().catch(e => { _pdfKit = null; throw e; });
+  return _pdfKit;
+}
+// Only characters the embedded fonts hold, with French punctuation kept next to its word
+function parlerPdfText(s) {
+  return String(s ?? '').normalize('NFC')
+    .replace(/[^\n\u0020-\u007e\u00a0-\u017f\u0250-\u02af\u2009-\u201e\u2022\u2026\u202f\u2032\u2033\u2039\u203a\u20ac\u2190-\u2194\u2212\u2713\u2717]/g, '')
+    .replace(/[ \u2009\u202f]+([?!:;»])/g, '\u00a0$1').replace(/«[ \u2009\u202f]+/g, '«\u00a0');
+}
+function parlerBuildPDF(R, { jsPDF, fonts }) {
+  const W = 600, H = 800, M = 46, BOTTOM = H - 50;
+  const INK = '#1d2230', SOFT = '#565d6e', FAINT = '#737a8a', GREEN = '#1a7443', RED = '#bb3a2c', AMBER = '#8f5d00', LINE = '#dfe2e9';
+  const doc = new jsPDF({ unit: 'pt', format: [W, H], compress: true });
+  fonts.forEach(f => { doc.addFileToVFS(`inter-${f.style}.ttf`, f.b64); doc.addFont(`inter-${f.style}.ttf`, 'Inter', f.style); });
+  const day = at => new Date(at).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' });
+  const title = parlerPdfText(R.title || 'Parler').trim() || 'Parler';
+  doc.setProperties({ title: `Parler · ${title} · ${day(R.at)}`, creator: 'Mon Français' });
+  let y = M;
+  const room = h => { if (y + h > BOTTOM) { doc.addPage([W, H]); y = M; } };
+  // Words in mixed styles, wrapped. runs: [text, { style, color }]; a line break in the text starts a new line
+  const lay = (runs, size, width) => {
+    const lines = [[]]; let x = 0;
+    runs.forEach(([text, o = {}]) => {
+      const st = { style: o.style || 'normal', color: o.color || INK };
+      doc.setFont('Inter', st.style); doc.setFontSize(size);
+      parlerPdfText(text).split(/(\n| +)/).forEach(w => {
+        if (!w) return;
+        if (w === '\n') { lines.push([]); x = 0; return; }
+        const ww = doc.getTextWidth(w);
+        if (w[0] === ' ') { if (x) { lines[lines.length - 1].push({ w, x, ...st }); x += ww; } return; }
+        if (x && x + ww > width) { lines.push([]); x = 0; }
+        lines[lines.length - 1].push({ w, x, ...st }); x += ww;
+      });
+    });
+    return lines;
+  };
+  const text = (runs, { size = 12.5, lead = 1.5, x = M, width = W - M - x, after = 0 } = {}) => {
+    if (typeof runs === 'string') runs = [[runs]];
+    lay(runs, size, width).forEach(line => {
+      room(size * lead);
+      // Join neighbours in one style, so text copied out of the PDF reads properly
+      const joined = [];
+      line.forEach(p => { const l = joined[joined.length - 1]; if (l && l.style === p.style && l.color === p.color) l.w += p.w; else joined.push({ ...p }); });
+      joined.forEach(p => { doc.setFont('Inter', p.style); doc.setFontSize(size); doc.setTextColor(p.color); doc.text(p.w, x + p.x, y + size); });
+      y += size * lead;
+    });
+    y += after;
+  };
+  const height = (runs, size, width, lead = 1.5) => lay(runs, size, width).length * size * lead;
+  const head = (t, need = 70) => { y += 18; room(need); text([[t, { style: 'bold' }]], { size: 15, after: 4 }); };
+  const rule = () => { doc.setDrawColor(LINE); doc.setLineWidth(.7); doc.line(M, y, W - M, y); };
+  const count = (n, one, many = one + 's') => `${n} ${n === 1 ? one : many}`;
+
+  // One correction, kept whole on a page
+  const card = (c, tag, tagColor, saidLabel) => {
+    const size = 12.5, small = 11, width = W - 2 * M, tagW = 92;
+    const rows = [];
+    if (c.said) rows.push([[[saidLabel + '  ', { color: FAINT }], [c.said, { color: RED }]], size, width - tagW]);
+    rows.push([[[c.better, { style: 'bold', color: GREEN }]], 14, c.said ? width : width - tagW]);
+    if (c.english) rows.push([[[c.english, { style: 'italic', color: FAINT }]], small, width]);
+    if (c.why) rows.push([[[c.why, { color: SOFT }], ...(c.misheard ? [[' The transcriber may have mis-heard this.', { color: AMBER }]] : [])], 11.5, width]);
+    room(rows.reduce((h, r) => h + height(r[0], r[1], r[2]), 20));
+    rule(); y += 9;
+    if (tag) { doc.setFont('Inter', 'normal'); doc.setFontSize(10); doc.setTextColor(tagColor); doc.text(parlerPdfText(tag), W - M, y + 11, { align: 'right' }); }
+    rows.forEach(([r, s, w]) => text(r, { size: s, width: w }));
+    y += 11;
+  };
+  const notes = o => {
+    if (o.overall) { y += 6; text(o.overall, { size: 13 }); }
+    const right = o.right || [], good = o.good || [], focus = o.focus || [];
+    if (right.length || good.length) {
+      head('What went right');
+      right.forEach(r => { room(20); const y0 = y; text([['✓', { color: GREEN }]], { }); y = y0; text(r, { x: M + 20, after: 4 }); });
+      if (good.length) text([['Bien dit : ', { color: FAINT }], [good.map(g => `« ${g} »`).join(' · '), { style: 'italic', color: GREEN }]], { x: right.length ? M + 20 : M });
+    }
+    if (focus.length) {
+      head('What to work on');
+      focus.forEach((f, i) => {
+        room(Math.min(200, 24 + height([[f.detail || '']], 12.5, W - 2 * M - 20)));
+        text([[`${i + 1}.  ${f.title}`, { style: 'bold' }]], {});
+        if (f.detail) text([[f.detail, { color: SOFT }]], { x: M + 20, after: 7 });
+      });
+    }
+  };
+  const transcripts = o => {
+    if (o.corrected) { head('The whole talk, corrected'); text(o.corrected.replace(/\n{2,}/g, '\n\n'), { size: 13.5, lead: 1.6 }); }
+    if (o.transcript) { head(R.passage ? 'What was heard' : 'What you said'); text([[o.transcript, { color: SOFT }]], { size: 12 }); }
+  };
+  const takes = [...(R.retakes || [])].sort((a, b) => a.at - b.at);
+  const takeHead = (n, o) => {
+    doc.outline.add(null, `Take ${n}`, { pageNumber: doc.getNumberOfPages() });
+    text([[`Take ${n}`, { style: 'bold' }]], { size: 22, lead: 1.35 });
+    text([[`${day(o.at)}${o.secs ? ` · ${parlerFmt(o.secs)} of speaking` : ''}`, { color: FAINT }]], { size: 11.5 });
+  };
+
+  // First page: what this is, then the first take
+  text([['Mon Français · Parler', { color: FAINT }]], { size: 11 });
+  text([[title, { style: 'bold' }]], { size: 26, lead: 1.3 });
+  text([[day(R.at), { color: SOFT }]], { size: 13, after: R.prompt ? 6 : 0 });
+  if (R.prompt && R.prompt !== R.title) text([[R.prompt, { style: 'italic', color: SOFT }]], { size: 12 });
+  const corr = R.corrections || [];
+  const tally = takes.map((t, k) => {
+    const items = t.items || [], fixed = items.filter(x => x.status === 'fixed').length, back = items.filter(x => x.status === 'repeated').length, fresh = parlerTakeNew(t).length;
+    return [`Take ${k + 2}`, t.corrections || items.length || t.fresh ? `${fixed} fixed · ${back} came back · ${fresh} new` : 'not reviewed yet'];
+  });
+  if (takes.length) {
+    y += 10; rule(); y += 8;
+    [['Take 1', count(corr.length, 'correction')], ...tally].forEach(([a, b]) => text([[a + '   ', { style: 'bold' }], [b, { color: SOFT }]], {}));
+    y += 8; rule(); y += 16;
+    takeHead(1, R);
+  } else y += 6;
+  notes(R);
+  if (corr.length) { head(`Corrections (${corr.length})`, 130); corr.forEach(c => card(c, c.kind, FAINT, R.passage ? 'Heard as' : 'You said')); }
+  else if (R.transcript) { y += 10; text([['Nothing to correct. Très bien !', { color: GREEN }]]); }
+  const stuck = (R.stuck || []).filter(s => s.french);
+  if (stuck.length) {
+    head('Words you reached for', 90);
+    stuck.forEach(s => card({ better: s.french, english: s.english, why: [s.example, s.note].filter(Boolean).join('\n') }, '', FAINT));
+  }
+  transcripts(R);
+
+  takes.forEach((t, k) => {
+    doc.addPage([W, H]); y = M;
+    takeHead(k + 2, t);
+    notes(t);
+    const items = t.items || [], back = items.filter(x => x.status === 'repeated'), fixed = items.filter(x => x.status === 'fixed'), fresh = parlerTakeNew(t);
+    if (back.length) { head(`Came back from an earlier take (${back.length})`, 130); 
+      // This take's own correction of it, when there is one: it fits the words used this time
+      back.forEach(x => { const c = (t.corrections || []).find(c => c.rep === items.indexOf(x) + 1); card(c || { ...x, said: x.heard || x.said }, c?.kind, FAINT, 'You said'); });
+    }
+    if (fresh.length) { head(`New in this take (${fresh.length})`, 130); fresh.forEach(c => card(c, c.kind, FAINT, 'You said')); }
+    if (fixed.length) {
+      head(`What you fixed (${fixed.length})`, 110);
+      fixed.forEach(x => {
+        const before = [['Before  ', { color: FAINT }], [x.said, { color: SOFT }]], now = [['Now  ', { color: FAINT }], [x.heard || x.better, { style: 'bold', color: GREEN }]];
+        room(height(before, 12, W - 2 * M) + height(now, 13, W - 2 * M) + 20);
+        rule(); y += 9; text(before, { size: 12 }); text(now, { size: 13, after: 9 });
+      });
+    }
+    transcripts(t);
+  });
+
+  const pages = doc.getNumberOfPages();
+  for (let p = 1; p <= pages; p++) {
+    doc.setPage(p); doc.setFont('Inter', 'normal'); doc.setFontSize(9.5); doc.setTextColor(FAINT);
+    doc.text(`${title.length > 60 ? title.slice(0, 59) + '…' : title} · ${day(R.at)}`, M, H - 24);
+    doc.text(`${p} / ${pages}`, W - M, H - 24, { align: 'right' });
+  }
+  const d = new Date(R.at), slug = title.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40);
+  const name = `parler-${dateKey(d)}-${String(d.getHours()).padStart(2, '0')}h${String(d.getMinutes()).padStart(2, '0')}${slug ? '-' + slug : ''}.pdf`;
+  return new File([doc.output('blob')], name, { type: 'application/pdf' });
+}
+async function parlerExportPDF() {
+  const R = parlerState.review;
+  if (!R || parlerPdf?.busy) return;
+  // Already made, but the phone wanted a fresh tap before opening its share sheet
+  if (parlerPdf?.at === R.at && parlerPdf.file) return parlerGivePDF(parlerPdf);
+  const P = parlerPdf = { at: R.at, busy: true };
+  parlerPdfRefresh();
+  try { P.file = parlerBuildPDF(R, await parlerPdfKit()); }
+  catch (e) { P.err = 'Couldn’t make the PDF — ' + (e.message || e) + '. Try again.'; }
+  P.busy = false;
+  if (parlerPdf !== P || parlerState.review?.at !== P.at) return; // they moved on
+  if (P.file) await parlerGivePDF(P);
+  parlerPdfRefresh();
+}
+// iPhone and iPad: the share sheet (Files, Books, AirDrop…), since a home-screen app can't download. Elsewhere: a download
+async function parlerGivePDF(P) {
+  const ios = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  if (ios && navigator.canShare?.({ files: [P.file] })) {
+    try { await navigator.share({ files: [P.file] }); }
+    catch (e) { if (e.name !== 'AbortError') { parlerPdfRefresh(); return; } } // keeps the file: the button now says it's ready
+  } else {
+    const a = document.createElement('a'), url = URL.createObjectURL(P.file);
+    a.href = url; a.download = P.file.name; document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 60000);
+  }
+  if (parlerPdf === P) parlerPdf = null;
+  parlerPdfRefresh();
+}
+function parlerPdfRefresh() { const el = document.getElementById('parlerPdfBar'); if (el) el.outerHTML = parlerPdfBarHTML(parlerState.review); }
+function parlerPdfBarHTML(R) {
+  if (!R || R.busy || R.error || !(R.transcript || (R.corrections || []).length)) return '';
+  const P = parlerPdf?.at === R.at ? parlerPdf : null, wait = R.making || R.retelling?.busy;
+  return `<div id="parlerPdfBar" style="margin-top:10px">
+    <button class="btn${P?.file ? ' btn-primary' : ''}" style="font-size:12px" onclick="parlerExportPDF()" ${P?.busy || wait ? 'disabled' : ''}>${P?.busy ? '⟳ Making the PDF…' : P?.file ? '📄 PDF ready. Tap to save or send it' : '📄 Export to PDF'}</button>
+    ${wait ? '<span style="font-size:11px;color:var(--text3);margin-left:6px">once the review is finished</span>' : ''}
+    ${P?.err ? `<div style="font-size:12px;color:var(--coral);margin-top:6px">${parlerEsc(P.err)}</div>` : ''}</div>`;
+}
+
 // Earlier talks saved to Drive that haven't been corrected yet
 function parlerSavedTalksHTML() {
   const inSession = new Set(parlerState.recordings.map(r => r.id));
@@ -9517,6 +9728,7 @@ function renderParlerReview() {
     ${R.passage ? `<div style="font-size:11px;color:var(--text3);margin-top:6px">Accent check: compares what a French transcriber heard with the text you read. It shows which words weren't clear — it can't rate rhythm, intonation or how French you sound overall.</div>` : ''}
     ${R.busy ? `<div style="font-size:13px;color:var(--purple);margin-top:10px">⟳ <span id="parlerRevStatus">${parlerEsc(R.status)}</span></div>` : ''}
     ${R.error ? `<div style="font-size:12px;color:var(--coral);margin-top:10px">${parlerEsc(R.error)}</div>` : ''}
+    ${retellRec ? '' : parlerPdfBarHTML(R)}
     ${retellRec ? '' : focus}
     ${renderParlerBeforeAfter(R)}
     ${retellRec ? '' : list ? `<div style="margin-top:8px">${list}</div>` : (!R.busy && R.transcript && !R.error ? `<div style="font-size:13px;color:var(--green);margin-top:10px">Nothing to correct — très bien !</div>` : '')}
